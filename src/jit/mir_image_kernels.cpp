@@ -1,6 +1,7 @@
 #include "broimage/jit/mir_image_kernels.h"
 
 #include <brass/gpu/vulkan_driver.hpp>
+#include <brass/mir/gpu_opt.hpp>
 #include <brass/mir/verifier.hpp>
 #include <brass/target/target.hpp>
 
@@ -603,6 +604,14 @@ const brass::target::SpirvKernel* MirImageKernelCompiler::get_or_compile_spirv(M
     brass::Module mod(name);
     brass::Function* fn = build_mir_image_kernel(mod, kind, MirExecTarget::Gpu, name);
     if (!fn) return nullptr;
+
+    const brass::verify::GpuKernelContract contract = mir_image_kernel_contract(kind);
+    brass::GpuOptOptions gopt;
+    gopt.opt_level = 1;
+    gopt.enable_fma = true;
+    gopt.enable_proof_guided_opt = true;
+    gopt.contract = &contract;
+    brass::optimize_gpu_function(*fn, mod, gopt);
 
     brass::DiagnosticReporter diag;
     if (!brass::verify_gpu_portability(*fn, {}, &diag)) {

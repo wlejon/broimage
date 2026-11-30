@@ -14,6 +14,7 @@
 #include <brass/target/msl_target.hpp>
 #include <brass/target/ptx_target.hpp>
 #include <brass/target/spirv_target.hpp>
+#include <brass/verify/gpu_kernel_prover.hpp>
 #endif
 
 namespace broimage::jit {
@@ -92,6 +93,8 @@ brass::Function* build_mir_image_kernel(
     MirExecTarget target,
     const char* fn_name = nullptr
 );
+
+brass::verify::GpuKernelContract mir_image_kernel_contract(MirKernelKind kind);
 
 struct CompiledGpuArtifacts {
     bool portability_ok = false;

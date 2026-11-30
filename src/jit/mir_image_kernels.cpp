@@ -476,6 +476,10 @@ bool launch_vulkan_1d(
     return mod.launch(dispatch, args, &err);
 }
 
+bool validate_dispatch(MirKernelKind kind, std::span<const brass::verify::GpuDispatchArg> args) {
+    return brass::verify::validate_gpu_dispatch_contract(mir_image_kernel_contract(kind), args);
+}
+
 } // namespace
 
 brass::Function* build_mir_image_kernel(
@@ -707,6 +711,12 @@ bool MirImageKernelCompiler::execute_affine_clamp_f32_gpu(
     brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(bytes);
     brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(bytes);
     if (!d_src.valid() || !d_dst.valid() || !d_src.upload(src, bytes)) return false;
+    const brass::verify::GpuDispatchArg cargs[] = {
+        brass::verify::GpuDispatchArg::buffer(bytes),
+        brass::verify::GpuDispatchArg::buffer(bytes),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(total)),
+    };
+    if (!validate_dispatch(MirKernelKind::AffineClampF32, cargs)) return false;
 
     if (!launch_vulkan_1d(
             *spv, static_cast<uint32_t>(total),
@@ -730,6 +740,13 @@ bool MirImageKernelCompiler::execute_rgb_to_gray_f32_gpu(
     brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(src_bytes);
     brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(dst_bytes);
     if (!d_src.valid() || !d_dst.valid() || !d_src.upload(src_rgb, src_bytes)) return false;
+    const brass::verify::GpuDispatchArg cargs[] = {
+        brass::verify::GpuDispatchArg::buffer(src_bytes),
+        brass::verify::GpuDispatchArg::buffer(dst_bytes),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(width)),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(height)),
+    };
+    if (!validate_dispatch(MirKernelKind::RgbToGrayF32, cargs)) return false;
 
     if (!launch_vulkan_1d(
             *spv, static_cast<uint32_t>(total),
@@ -763,6 +780,13 @@ bool MirImageKernelCompiler::execute_chw_normalize_f32_gpu(
     brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(bytes);
     brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(bytes);
     if (!d_src.valid() || !d_dst.valid() || !d_src.upload(src_chw, bytes)) return false;
+    const brass::verify::GpuDispatchArg cargs[] = {
+        brass::verify::GpuDispatchArg::buffer(bytes),
+        brass::verify::GpuDispatchArg::buffer(bytes),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(width)),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(height)),
+    };
+    if (!validate_dispatch(MirKernelKind::ChwNormalizeF32, cargs)) return false;
 
     if (!launch_vulkan_1d(
             *spv, static_cast<uint32_t>(plane),
@@ -792,6 +816,12 @@ bool MirImageKernelCompiler::execute_separable_blur_1d_f32_gpu(
     brass::gpu::VulkanBuffer d_weights = brass::gpu::VulkanBuffer::alloc(w_bytes);
     if (!d_src.valid() || !d_dst.valid() || !d_weights.valid()) return false;
     if (!d_src.upload(src, img_bytes) || !d_weights.upload(weights, w_bytes)) return false;
+    const brass::verify::GpuDispatchArg cargs[] = {
+        brass::verify::GpuDispatchArg::buffer(img_bytes), brass::verify::GpuDispatchArg::buffer(img_bytes),
+        brass::verify::GpuDispatchArg::buffer(w_bytes), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(width)),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(height)), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(radius)),
+    };
+    if (!validate_dispatch(kind, cargs)) return false;
 
     if (!launch_vulkan_1d(
             *spv, static_cast<uint32_t>(total),
@@ -821,6 +851,13 @@ bool MirImageKernelCompiler::execute_separable_blur_f32_gpu(
     brass::gpu::VulkanBuffer d_weights = brass::gpu::VulkanBuffer::alloc(w_bytes);
     if (!d_src.valid() || !d_tmp.valid() || !d_dst.valid() || !d_weights.valid()) return false;
     if (!d_src.upload(src, img_bytes) || !d_weights.upload(weights, w_bytes)) return false;
+    const brass::verify::GpuDispatchArg cargs[] = {
+        brass::verify::GpuDispatchArg::buffer(img_bytes), brass::verify::GpuDispatchArg::buffer(img_bytes),
+        brass::verify::GpuDispatchArg::buffer(w_bytes), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(width)),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(height)), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(radius)),
+    };
+    if (!validate_dispatch(MirKernelKind::SeparableBlurHF32, cargs) ||
+        !validate_dispatch(MirKernelKind::SeparableBlurVF32, cargs)) return false;
 
     if (!launch_vulkan_1d(
             *spv_h, static_cast<uint32_t>(total),
@@ -852,6 +889,12 @@ bool MirImageKernelCompiler::execute_bilinear_resize_f32_gpu(
     brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(src_bytes);
     brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(dst_bytes);
     if (!d_src.valid() || !d_dst.valid() || !d_src.upload(src, src_bytes)) return false;
+    const brass::verify::GpuDispatchArg cargs[] = {
+        brass::verify::GpuDispatchArg::buffer(src_bytes), brass::verify::GpuDispatchArg::buffer(dst_bytes),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(src_w)), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(src_h)),
+        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(dst_w)), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(dst_h)),
+    };
+    if (!validate_dispatch(MirKernelKind::BilinearResizeF32, cargs)) return false;
 
     if (!launch_vulkan_1d(
             *spv, static_cast<uint32_t>(dst_total),

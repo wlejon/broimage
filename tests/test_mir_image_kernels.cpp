@@ -259,32 +259,16 @@ void test_gpu_portability_and_codegen() {
         CHECK(rep.barriers_uniform);
         CHECK(rep.div_sqrt_ok);
 
-        brass::verify::GpuProverOptions vopts;
+        brass::verify::GpuProverOptions vopts =
+            mir_image_kernel_contract(c.kind).to_prover_options(2, 4000);
         vopts.local_size_x = std::max(1u, rep.local_size[0]);
-        vopts.loop_unroll_bound = 2;
-        vopts.max_sat_conflicts = 4000;
-        if (c.kind == MirKernelKind::AffineClampF32) {
-            vopts.buffers = {{0, 0, 2, 4, 4}, {1, 0, 2, 4, 4}};
-            vopts.param_constraints = {{2, UINT32_MAX, 1, 0}};
-        } else if (c.kind == MirKernelKind::RgbToGrayF32 || c.kind == MirKernelKind::ChwNormalizeF32) {
-            const uint32_t s = (c.kind == MirKernelKind::ChwNormalizeF32) ? 3u : 1u;
-            vopts.buffers = {{0, 0, 2, 4, 4, 3, -1, 3}, {1, 0, 2, 4, 4, 3, -1, s}};
-            vopts.param_constraints = {{2, UINT32_MAX, 1, 0}, {3, UINT32_MAX, 1, 0}};
-        } else if (c.kind == MirKernelKind::SeparableBlurHF32 || c.kind == MirKernelKind::SeparableBlurVF32) {
-            vopts.buffers = {{0, 0, 3, 4, 4, 4, -1, 1}, {1, 0, 3, 4, 4, 4, -1, 1}, {2, 20, -1, 4, 4}};
-            vopts.param_constraints = {{3, UINT32_MAX, 1, 0}, {4, UINT32_MAX, 1, 0}, {5, UINT32_MAX, 1, 2}};
-        } else {
-            vopts.buffers = {{0, 0, 2, 4, 4, 3, -1, 1}, {1, 0, 4, 4, 4, 5, -1, 1}};
-            vopts.param_constraints = {
-                {2, UINT32_MAX, 1, 0}, {3, UINT32_MAX, 1, 0},
-                {4, UINT32_MAX, 1, 0}, {5, UINT32_MAX, 1, 0}};
-        }
 
         auto spvBar = brass::verify::verify_spirv_barrier_uniformity(spvMod, vopts);
         CHECK(spvBar.is_uniform());
         auto spvMem = brass::verify::verify_spirv_memory_safety(spvMod, vopts);
         CHECK(!spvMem.is_counterexample());
         CHECK(spvMem.violations.empty());
+        CHECK(spvMem.is_safe());
         CHECK(spvMem.global_accesses_proven > 0);
 
         CHECK(brass::verify_function(*fn, &mir_diag));
@@ -296,6 +280,7 @@ void test_gpu_portability_and_codegen() {
         auto ptxMem = brass::verify::verify_ptx_memory_safety(ptxFn, vopts);
         CHECK(!ptxMem.is_counterexample());
         CHECK(ptxMem.violations.empty());
+        CHECK(ptxMem.is_safe());
         std::printf("    verify: spv_global=%u (status=%d) ptx_global=%u (status=%d)\n",
                     spvMem.global_accesses_proven, static_cast<int>(spvMem.status),
                     ptxMem.global_accesses_proven, static_cast<int>(ptxMem.status));

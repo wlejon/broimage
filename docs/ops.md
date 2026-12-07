@@ -14,12 +14,28 @@ terminal images, and `brothumb`'s thumbnails.
 
 ### Standard Decode / Encode
 
-- **RGBA decode** from files or in-memory buffers: PNG, JPEG, BMP, TGA, GIF,
-  PSD, PIC, PNM, and HDR through `stb_image`; ICO/CUR and TIFF through
-  `broimage`'s own decoders.
-- **TIFF** support: page 0; uncompressed, LZW (with horizontal predictor),
-  Deflate, PackBits, and JPEG compression; 1–16-bit gray, RGB(A), palette,
-  CMYK, JPEG YCbCr; strips or tiles; chunky or planar; either byte order.
+- **RGBA decode** from files or in-memory buffers: JPEG via `libjpeg-turbo`
+  (SIMD decode + 1/8..8/8 scaled IDCT); GIF (still, animated, and streaming
+  frame-by-frame), ICO/CUR, TIFF, and Canon CR3 embedded JPEGs (`THMB`, `PRVW`,
+  full-size) through `broimage`'s own decoders; PNG, BMP, TGA, PSD, PIC, PNM,
+  and HDR through vendored `stb_image`.
+- **Host codec registry & streaming animation (`codec.h`)**: hosts register
+  additional formats once via `register_codec` (e.g. `bro` registers WebP via
+  `libwebp` and SVG via Skia), automatically wiring them into `decode_*`,
+  `probe_dimensions_memory`, and `open_frames`. `open_frames` returns a
+  `FrameDecoder` that steps composed frames one at a time in bounded memory.
+- **TIFF & GeoTIFF (`geotiff.h`)**: page 0; uncompressed, LZW (with horizontal
+  predictor), Deflate, PackBits, and JPEG compression; 1–16-bit gray, RGB(A),
+  palette, CMYK, JPEG YCbCr; strips or tiles; chunky or planar; either byte
+  order. `read_geotiff_info_*` and `decode_geotiff_*_f32` read GeoTIFF metadata
+  (BigTIFF, pixel scale, tiepoints, model transform, NoData, EPSG) and windowed
+  float32 rasters (`RasterWindow`).
+- **Scaled & EXIF-thumbnail decode (`decode.h`)**: `decode_memory_scaled` /
+  `decode_file_scaled` decode upright images sized for a box (`ScaleFit::Contain`
+  or `Cover`) using `libjpeg-turbo` scaled IDCT, EXIF/HEIF thumbnails, or Canon
+  CR3 embedded JPEGs (`THMB`/`PRVW`/full) before final area resize.
+  `decode_exif_thumbnail` / `decode_file_exif_thumbnail` extract and aspect-crop
+  embedded JPEG/CR3 thumbnails reading at most the file head.
 - **Encode**: PNG and JPEG write (`encode_png_*`, `encode_jpeg_*`).
 - **Header probe**: `probe_dimensions_memory` reads width, height, and channels
   from a header without decoding pixels.
@@ -51,8 +67,8 @@ A HEIF container reader written from ISO/IEC 23008-12, MIAF, and the AVIF spec:
 ### Metadata, Safety & Specialized Formats
 
 - **EXIF** (`exif.h`): `read_exif` reads camera, lens, exposure, aperture, ISO,
-  focal length, date taken, GPS, and orientation from JPEG, TIFF, WebP, PNG, or
-  HEIF without decoding pixels.
+  focal length, date taken, GPS, and orientation from JPEG, TIFF, WebP, PNG,
+  HEIF, or Canon CR3 (`CMT1..CMT4`) without decoding pixels.
 - **Bounded and animated decode**: `decode_memory_bounded` reads dimensions and
   frame count from headers and refuses input exceeding caller-set `DecodeLimits`
   before decoding anything (for untrusted bytes). Decodes every frame of an
@@ -71,6 +87,19 @@ A HEIF container reader written from ISO/IEC 23008-12, MIAF, and the AVIF spec:
   over HWC/CHW float32 and HWC u8, crop, center-crop, letterbox, constant-pad,
   flip (horizontal/vertical), and 90-degree rotations. The u8 ops accept row
   strides so they work on a sub-rect of a larger buffer without copying.
+- **Alignment & warp (`align.h`)**: multi-scale pyramid similarity estimation
+  (`align_similarity` with optional coarse NCC search, Gauss-Newton refinement,
+  photometric gain/bias, and ROI mask) plus `similarity_matrix` and
+  `warp_affine_hwc_u8`.
+- **Sharpness (`sharpness.h`)**: single-pass integer-exact BT.601 Laplacian
+  variance and Tenengrad (`sharpness_u8`) over an optional region.
+- **Compare (`compare.h`)**: integer-exact reference comparison (`compare_u8`)
+  computing per-channel mean, RMS, PSNR, max-abs, changed-pixel share, and
+  8x8-window luma SSIM overall and over a `rows x cols` grid.
+- **Block motion (`motion.h`)**: three-scale luma pyramid (`motion_luma_u8`),
+  coarse-to-fine block matching + inverse-compositional Lucas-Kanade refinement
+  (`block_motion_u8`), and multi-motion residuals (`block_residual_multi_u8`),
+  compiled with `-ffp-contract=off` on non-MSVC for bit-exact parity.
 - **Alpha**: premultiply / unpremultiply and alpha-correct resize + letterbox
   for RGBA composites (preventing edge fringing on transparent inputs).
 - **Color**: RGBA ↔ RGB ↔ gray, HWC ↔ CHW, gamma, sRGB ↔ linear, RGB ↔ HSV /
@@ -91,10 +120,16 @@ A HEIF container reader written from ISO/IEC 23008-12, MIAF, and the AVIF spec:
 - **Tensor adapter**: forwarders to `brotensor`'s `image_normalize` and
   `image_u8_to_f32_nhwc_to_nchw` so callers stay on `broimage` when targeting a
   `brotensor::Tensor`.
-- **JIT**: with `brass` present (`BROIMAGE_WITH_JIT`, on by default), the fused
-  resize + `u8 → f32` + normalize + `HWC → CHW` pipeline compiles to native
-  code per shape (`preproc_jit.h`, `broimage/jit/`); without it, the same call
-  runs the plain C++ path.
+- **JIT & Brass MIR pipelines (`preproc_jit.h`, `broimage/jit/`)**: with `brass`
+  present (`BROIMAGE_WITH_JIT`, on by default), the fused resize + `u8 → f32` +
+  normalize + `HWC → CHW` pipeline (`ImagePipelineDesc` / `jit_image_compiler`)
+  compiles to native code per shape, and `mir_image_kernels.h` lowers single-source
+  2D kernels (`AffineClampF32`, `RgbToGrayF32`, `ChwNormalizeF32`,
+  `SeparableBlurH/VF32`, `BilinearResizeF32`) to CPU SIMD and portable GPU MIR
+  (SPIR-V / PTX / Metal MSL). Without JIT, preproc runs the plain C++ path.
+- **Brokernel 2D filters (`kernel_filter.h`)**: when `BROIMAGE_WITH_BROKERNEL=ON`
+  (`BROIMAGE_HAS_BROKERNEL=1`), `KernelFilter` compiles 2D `@kernel @grid(2)`
+  `std::image` `.bk` kernels and executes them over RGBA `f32` or RGBA8 images.
 - **JavaScript binding**: `broimage_api` mounts the decode, codec, geometric,
   color, preproc, and kernel surface on `bro.image` in `bronze`.
 
@@ -124,19 +159,26 @@ target and is reused with its backend.
 |---|---|---|
 | `BROIMAGE_WITH_TENSOR` | `ON` | Enable `brotensor` tensor adapter; `OFF` drops `brotensor` completely |
 | `BROIMAGE_ENABLE_API` | `ON` | Build `broimage_api` JS binding (`bro.image`); `OFF` drops `bronze` |
-| `BROIMAGE_WITH_JIT` | `ON` | Compile fused preproc pipelines with `brass`; `OFF` keeps plain C++ kernels only |
+| `BROIMAGE_WITH_JIT` | `ON` | Compile fused preproc & Brass MIR image pipelines; `OFF` keeps plain C++ kernels only |
+| `BROIMAGE_WITH_BROKERNEL` | `OFF` | Enable `brokernel` (`std::image`) 2D `KernelFilter` (`BROIMAGE_HAS_BROKERNEL=1`) |
+| `BROIMAGE_FETCH_JPEG_TURBO` | `OFF` | Build pinned `libjpeg-turbo` from source instead of searching for an installed package |
+| `BROIMAGE_COVERAGE` | `OFF` | Instrument `broimage` for gcov coverage (`--coverage -O0 -g`, GCC/Clang top-level only) |
 | `BROTENSOR_WITH_CUDA` / `_METAL` / `_VULKAN` | `OFF` | Forward GPU backend selection to `brotensor` in standalone builds |
-| `BROIMAGE_TESTS` | `ON` standalone | Build unit and integration tests |
+| `BROIMAGE_TESTS` | `ON` standalone | Build unit/integration tests and `broimage_bench_jpeg` |
 | `BROIMAGE_INSTALL` | `OFF` | Opt-in install targets |
 
 ### Dependencies
 
-`bromath`, `brotensor`, and (for the JavaScript binding)
-[bronze](https://github.com/wlejon/bronze) with
-[brass](https://github.com/wlejon/brass) resolve via `cmake/bro_deps.cmake`: an
+Ecosystem siblings (`bromath`, `brotensor`, `brokernel`, and for the JS binding
+/ JIT, [bronze](https://github.com/wlejon/bronze) and
+[brass](https://github.com/wlejon/brass)) resolve via `cmake/bro_deps.cmake`: an
 existing target wins, then a working tree beside this repo (`../<name>`), then
-the pinned commit in `CMakeLists.txt` fetched at configure. There are no
-submodules; override any dependency with
+the head of `main` fetched at configure (siblings are never commit-pinned). Only
+the external third-party library `libjpeg-turbo` (`cmake/jpeg_turbo.cmake`,
+used when no installed copy is found or `BROIMAGE_FETCH_JPEG_TURBO=ON`) is
+pinned to an exact commit; `third_party/` vendors `stb` (`stb_image` /
+`stb_image_write`) and `basis_universal` (transcode-only + `zstddeclib.c`).
+There are no submodules; override any dependency with
 `-DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>`. `bronze` and `brass` compile inside
 this build tree so the binding matches the host `bronze` runtime. See `bro`'s
 [multi-repo workflow](https://github.com/wlejon/bro/blob/main/docs/multi-repo-workflow.md).
@@ -153,7 +195,8 @@ Coverage of `src/` + `include/broimage/` lands in each run's job summary
 (`-DBROIMAGE_COVERAGE=ON` locally; GCC/Clang only).
 [CodeQL](../.github/workflows/codeql.yml) runs weekly and on every push because
 decoders parse untrusted image bytes and downstream ops index buffers from
-header-derived dimensions. Vendored `third_party/stb` is excluded from both.
+header-derived dimensions. Vendored `third_party/stb` and
+`third_party/basis_universal` are excluded from both.
 
 **Versioning:** Pre-1.0. Consumers build from source (a sibling working tree or
-a pinned commit), so a tag is a pin point rather than a compatibility promise.
+`main`), so a tag is a release marker rather than an ABI compatibility promise.

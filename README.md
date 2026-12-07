@@ -22,12 +22,13 @@ Every repo in the stack routes image work through `broimage`: `bro` (HTML
 
 | Area | Highlights |
 |---|---|
-| **Codecs & Containers** | PNG, JPEG, BMP, TGA, GIF, PSD, PIC, PNM, HDR (`stb_image`); native ICO/CUR, TIFF, HEIF (AVIF via registered AV1, HEIC via OS), KTX2 transcoding; PNG/JPEG encode |
-| **Metadata & Safety** | Header dimension probe, EXIF metadata & auto-orientation, PNG `tEXt`/`zTXt`/`iTXt`, 16-bit & HDR decode, `DecodeLimits`-bounded & animated decode |
-| **Geometric & Alpha** | Resize (`Nearest`/`Bilinear`/`Bicubic`/`Lanczos3`/`Area`), strided u8 ops, crop, letterbox, pad, flip, 90° rotate, alpha-correct premultiply & resize |
-| **Color & ML Preproc** | RGB/RGBA/gray/HSV/HSL/sRGB/3x4 matrix, CLIP/ImageNet/SAM normalize, `NHWC ↔ NCHW`, `brotensor` adapter, `brass` JIT-fused resize+normalize |
-| **Kernels & Tiling** | `reduce`, `map`, `combine`, `lookup`, `stencil`, `resample`, `gradient` over flat typed buffers; feathered overlapping-tile accumulation |
-| **JS Binding** | `broimage_api` exposes decode, codec, op, and kernel surfaces on `bro.image` in `bronze` (WebGL2 `bro.image.gpu.*` lives in `bro`) |
+| **Codecs & Containers** | JPEG (`libjpeg-turbo` SIMD + scaled IDCT), own GIF (animated/streaming `FrameDecoder`), ICO/CUR, TIFF & GeoTIFF (`geotiff.h`), Canon CR3 embedded previews/EXIF, HEIF (AVIF via registered AV1, HEIC via OS), KTX2 (`basis_universal`), PNG/BMP/TGA/PSD/PIC/PNM/HDR (`stb_image`), host-extensible `register_codec` (`codec.h`); PNG/JPEG encode |
+| **Metadata & Safety** | Header dimension probe, EXIF metadata & auto-orientation, scaled & EXIF-thumbnail decode (`decode_*_scaled`, `decode_*_exif_thumbnail`), PNG `tEXt`/`zTXt`/`iTXt`, 16-bit & HDR decode, `DecodeLimits`-bounded & animated decode |
+| **Geometric, Align & Alpha** | Resize (`Nearest`/`Bilinear`/`Bicubic`/`Lanczos3`/`Area`), strided u8 ops, crop, letterbox, pad, flip, 90° rotate, similarity alignment & affine warp (`align.h`), alpha-correct premultiply & resize |
+| **Analysis & Oracle Ops** | Focus/sharpness (`sharpness.h`: integer-exact Laplacian variance & Tenengrad), image comparison (`compare.h`: RMS, PSNR, SSIM, cell grid), block motion & Lucas-Kanade residuals (`motion.h`) |
+| **Color & ML Preproc** | RGB/RGBA/gray/HSV/HSL/sRGB/3x4 matrix, CLIP/ImageNet/SAM normalize, `NHWC ↔ NCHW`, `brotensor` adapter, `brass` JIT-fused preproc & MIR CPU/GPU image pipelines (`jit/mir_image_kernels.h`) |
+| **Kernels, Filters & Tiling** | `reduce`, `map`, `combine`, `lookup`, `stencil`, `resample`, `gradient` over flat typed buffers; optional `brokernel` 2D `KernelFilter` (`kernel_filter.h`); feathered overlapping-tile accumulation |
+| **JS Binding** | `broimage_api` exposes decode, codec, frame, analysis, op, and kernel surfaces on `bro.image` in `bronze` (WebGL2 `bro.image.gpu.*` lives in `bro`) |
 
 ## Quick Start
 
@@ -76,7 +77,10 @@ Key CMake options (full dependency rules and CI matrix in
 |---|---|---|
 | `BROIMAGE_WITH_TENSOR` | `ON` | Enable `brotensor` adapter; `OFF` drops `brotensor` completely |
 | `BROIMAGE_ENABLE_API` | `ON` | Build `broimage_api` (`bro.image`); `OFF` drops `bronze` |
-| `BROIMAGE_WITH_JIT` | `ON` | Compile fused preproc with `brass`; `OFF` uses plain C++ only |
+| `BROIMAGE_WITH_JIT` | `ON` | Compile fused preproc & Brass MIR image pipelines; `OFF` uses plain C++ only |
+| `BROIMAGE_WITH_BROKERNEL` | `OFF` | Enable `brokernel` (`std::image`) 2D `KernelFilter` (`BROIMAGE_HAS_BROKERNEL=1`) |
+| `BROIMAGE_FETCH_JPEG_TURBO` | `OFF` | Build pinned `libjpeg-turbo` from source instead of using an installed copy |
+| `BROIMAGE_COVERAGE` | `OFF` | GCC/Clang gcov coverage instrumentation (top-level builds only) |
 | `BROTENSOR_WITH_CUDA` / `_METAL` / `_VULKAN` | `OFF` | Forward GPU backend to `brotensor` in standalone builds |
 | `BROIMAGE_TESTS` / `_INSTALL` | `ON` standalone / `OFF` | Build unit tests / opt-in install targets |
 

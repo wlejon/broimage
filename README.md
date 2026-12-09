@@ -28,7 +28,7 @@ Every repo in the stack routes image work through `broimage`: `bro` (HTML
 | **Analysis & Oracle Ops** | Focus/sharpness (`sharpness.h`: integer-exact Laplacian variance & Tenengrad), image comparison (`compare.h`: RMS, PSNR, SSIM, cell grid), block motion & Lucas-Kanade residuals (`motion.h`) |
 | **Color & ML Preproc** | RGB/RGBA/gray/HSV/HSL/sRGB/3x4 matrix, CLIP/ImageNet/SAM normalize, `NHWC ↔ NCHW`, `brotensor` adapter, `brass` JIT-fused preproc & MIR CPU/GPU image pipelines (`jit/mir_image_kernels.h`) |
 | **Kernels, Filters & Tiling** | `reduce`, `map`, `combine`, `lookup`, `stencil`, `resample`, `gradient` over flat typed buffers; optional `brokernel` 2D `KernelFilter` (`kernel_filter.h`); feathered overlapping-tile accumulation |
-| **JS Binding** | `broimage_api` exposes decode, codec, frame, analysis, op, and kernel surfaces on `bro.image` in `bronze` (WebGL2 `bro.image.gpu.*` lives in `bro`) |
+| **JS Binding** | `broimage_api` exposes decode, codec, frame, analysis, op, and kernel surfaces on `bro.image` in `bronze` (`bro.kernel` Vulkan compute `bro.image.gpu.*` lives in `bro`) |
 
 ## Quick Start
 
@@ -56,8 +56,10 @@ broimage::encode_png_file("thumb.png", dst.data(), dst_w, dst_h, 4);
 and run automatically when handed a GPU `brotensor::Tensor` (CUDA, Metal, or
 Vulkan).
 
-The JS `bro.image.gpu.*` surface (`colormap`, `fbm2D`) is a separate WebGL2
-renderer in `bro` that shares the `bro.image` namespace and LUT helpers.
+The JS `bro.image.gpu.*` surface (`colormap`, `fbm2D`) is a separate
+`bro.kernel` Vulkan compute implementation in `bro` (`brokernel` kernels
+dispatched via `bro.kernel` and presented via `canvas.getContext('kernel')`)
+that shares the `bro.image` namespace and LUT helpers.
 
 ## Building
 
@@ -76,7 +78,7 @@ Key CMake options (full dependency rules and CI matrix in
 | Option | Default | Effect |
 |---|---|---|
 | `BROIMAGE_WITH_TENSOR` | `ON` | Enable `brotensor` adapter; `OFF` drops `brotensor` completely |
-| `BROIMAGE_ENABLE_API` | `ON` | Build `broimage_api` (`bro.image`); `OFF` drops `bronze` |
+| `BROIMAGE_ENABLE_API` | `ON` | Build `broimage_api` (`bro.image`); `OFF` skips the JS binding (and drops `bronze` when `BROIMAGE_WITH_TENSOR=OFF`) |
 | `BROIMAGE_WITH_JIT` | `ON` | Compile fused preproc & Brass MIR image pipelines; `OFF` uses plain C++ only |
 | `BROIMAGE_WITH_BROKERNEL` | `OFF` | Enable `brokernel` (`std::image`) 2D `KernelFilter` (`BROIMAGE_HAS_BROKERNEL=1`) |
 | `BROIMAGE_FETCH_JPEG_TURBO` | `OFF` | Build pinned `libjpeg-turbo` from source instead of using an installed copy |
@@ -84,8 +86,8 @@ Key CMake options (full dependency rules and CI matrix in
 | `BROTENSOR_WITH_CUDA` / `_METAL` / `_VULKAN` | `OFF` | Forward GPU backend to `brotensor` in standalone builds |
 | `BROIMAGE_TESTS` / `_INSTALL` | `ON` standalone / `OFF` | Build unit tests / opt-in install targets |
 
-CI tests both the default config and `BROIMAGE_WITH_TENSOR=OFF` on Linux (GCC,
-Clang), Windows (MSVC), and macOS (arm64).
+CI tests the default config on Linux (GCC, Clang), Windows (MSVC), and macOS
+(arm64), plus dedicated `BROIMAGE_WITH_TENSOR=OFF` and coverage jobs on Linux.
 
 ## Documentation
 

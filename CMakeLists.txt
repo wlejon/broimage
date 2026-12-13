@@ -249,6 +249,7 @@ if(BROIMAGE_WITH_JIT AND TARGET brass)
         src/jit/jit_image_compiler.cpp
         src/jit/mir_image_contracts.cpp
         src/jit/mir_image_kernels.cpp
+        src/jit/mir_image_compiler.cpp
     )
     if(OpenMP_CXX_FOUND)
         target_link_libraries(broimage PUBLIC OpenMP::OpenMP_CXX)

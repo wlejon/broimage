@@ -13,6 +13,7 @@
 #if BROIMAGE_HAS_BRASS_JIT
 #include <brass/cache/artifact_cache.hpp>
 #include <brass/cache/native_module_cache.hpp>
+#include <brass/target/host_cpu.hpp>
 #endif
 
 #ifdef _OPENMP
@@ -98,7 +99,11 @@ brass::codegen::KernelFunction compile_cached_image_kernel(
     BuildFn&& build_fn) {
     using namespace brass::codegen;
     KernelOptions opts;
-    brass::cache::KeyBuilder kb("broimage.kernel/2");
+    opts.enable_superopt = false;
+    opts.enable_avx2 = brass::host_has_avx2();
+    opts.enable_fma = brass::host_has_fma();
+    brass::cache::KeyBuilder kb("broimage.kernel/3");
+    kb.add_brass_codegen();
     kb.add("kind", kind);
     kb.add_u64("opt_level", static_cast<uint64_t>(opts.opt_level));
     kb.add_bool("enable_optimizations", opts.enable_optimizations);
@@ -120,7 +125,8 @@ brass::codegen::KernelFunction compile_cached_image_kernel(
     kb.add_bool("enable_parallel", opts.enable_parallel);
     kb.add_bool("enable_ftz_daz", opts.enable_ftz_daz);
 
-    const brass::cache::NativeOptions native_opts;
+    brass::cache::NativeOptions native_opts;
+    native_opts.key_by_codegen = true;
     std::string cache_err;
     auto native_mod = image_native_cache().get_or_build_object(
         kb.finish(),
@@ -176,11 +182,13 @@ size_t JitImageCompiler::cache_size() {
     return cache_.size();
 }
 
-brass::codegen::ImageResizeRgba8Fn JitImageCompiler::get_or_compile_resize(const ImagePipelineDesc& desc) {
+brass::codegen::ImageResizeRgba8Fn JitImageCompiler::get_or_compile_resize(const ImagePipelineDesc& /*desc*/) {
 #if BROIMAGE_HAS_BRASS_JIT
     if (!is_supported()) return nullptr;
 
-    uint64_t hash = desc.compute_hash();
+    // The resize kernel takes all dimensions and premultiply_alpha at runtime;
+    // cache a single compiled entry instead of duplicating per-size.
+    constexpr uint64_t hash = 1;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = cache_.find(hash);
@@ -216,11 +224,13 @@ brass::codegen::ImageResizeRgba8Fn JitImageCompiler::get_or_compile_resize(const
 #endif
 }
 
-brass::codegen::ImagePreprocFusedFn JitImageCompiler::get_or_compile_preproc(const ImagePipelineDesc& desc) {
+brass::codegen::ImagePreprocFusedFn JitImageCompiler::get_or_compile_preproc(const ImagePipelineDesc& /*desc*/) {
 #if BROIMAGE_HAS_BRASS_JIT
     if (!is_supported()) return nullptr;
 
-    uint64_t hash = desc.compute_hash();
+    // The fused preproc kernel takes dimensions and normalization params at
+    // runtime (only channel count=3 is compiled in); cache a single entry.
+    constexpr uint64_t hash = 2;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = cache_.find(hash);

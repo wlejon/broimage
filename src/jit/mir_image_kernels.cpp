@@ -1,6 +1,6 @@
 #include "broimage/jit/mir_image_kernels.h"
 
-#include <brass/gpu/vulkan_driver.hpp>
+#include <brass/mir/loop_opt.hpp>
 #include <brass/mir/gpu_opt.hpp>
 #include <brass/mir/verifier.hpp>
 #include <brass/target/target.hpp>
@@ -232,6 +232,8 @@ brass::Function* build_affine_clamp_kernel(brass::Module& mod, MirExecTarget tar
         name, Type::void_type(),
         {Type::ptr(), Type::ptr(), Type::i32(), Type::f32(), Type::f32(), Type::f32(), Type::f32()}
     );
+    fn->set_param_noalias(0);
+    fn->set_param_noalias(1);
     codegen::KernelBuilder kb(mod, fn);
     Builder& b = kb.builder();
     BasicBlock* entry = b.append_block("entry");
@@ -266,6 +268,8 @@ brass::Function* build_rgb_to_gray_kernel(brass::Module& mod, MirExecTarget targ
         name, Type::void_type(),
         {Type::ptr(), Type::ptr(), Type::i32(), Type::i32()}
     );
+    fn->set_param_noalias(0);
+    fn->set_param_noalias(1);
     codegen::KernelBuilder kb(mod, fn);
     Builder& b = kb.builder();
     BasicBlock* entry = b.append_block("entry");
@@ -300,6 +304,8 @@ brass::Function* build_chw_normalize_kernel(brass::Module& mod, MirExecTarget ta
          Type::f32(), Type::f32(), Type::f32(),
          Type::f32(), Type::f32(), Type::f32()}
     );
+    fn->set_param_noalias(0);
+    fn->set_param_noalias(1);
     codegen::KernelBuilder kb(mod, fn);
     Builder& b = kb.builder();
     BasicBlock* entry = b.append_block("entry");
@@ -358,6 +364,9 @@ brass::Function* build_separable_blur_kernel(
         name, Type::void_type(),
         {Type::ptr(), Type::ptr(), Type::ptr(), Type::i32(), Type::i32(), Type::i32()}
     );
+    fn->set_param_noalias(0);
+    fn->set_param_noalias(1);
+    fn->set_param_noalias(2);
     codegen::KernelBuilder kb(mod, fn);
     Builder& b = kb.builder();
     BasicBlock* entry = b.append_block("entry");
@@ -399,6 +408,8 @@ brass::Function* build_bilinear_resize_kernel(brass::Module& mod, MirExecTarget 
         name, Type::void_type(),
         {Type::ptr(), Type::ptr(), Type::i32(), Type::i32(), Type::i32(), Type::i32()}
     );
+    fn->set_param_noalias(0);
+    fn->set_param_noalias(1);
     codegen::KernelBuilder kb(mod, fn);
     Builder& b = kb.builder();
     BasicBlock* entry = b.append_block("entry");
@@ -438,49 +449,6 @@ brass::Function* build_bilinear_resize_kernel(brass::Module& mod, MirExecTarget 
     return fn;
 }
 
-brass::codegen::KernelOptions make_cpu_simd_options() {
-    brass::codegen::KernelOptions opts;
-    opts.opt_level = 2;
-    opts.enable_optimizations = true;
-    opts.enable_sroa = true;
-    opts.enable_bce = true;
-    opts.enable_smt_guard_elim = true;
-    opts.enable_superopt = true;
-    opts.enable_avx2 = true;
-    opts.enable_fma = true;
-    opts.enable_fp_reassociation = true;
-    opts.enable_vectorize = true;
-    opts.enable_slp = true;
-    opts.enable_unroll = true;
-    opts.unroll_factor = 4;
-    opts.enable_parallel = false;
-    opts.enable_ftz_daz = true;
-    return opts;
-}
-
-bool launch_vulkan_1d(
-    const brass::target::SpirvKernel& kernel,
-    uint32_t total_items,
-    const std::vector<brass::gpu::VulkanArg>& args
-) {
-    if (total_items == 0) return true;
-    std::string err;
-    brass::gpu::VulkanModule mod = brass::gpu::VulkanModule::load(kernel, &err);
-    if (!mod.valid()) return false;
-    brass::gpu::VulkanDispatch dispatch;
-    dispatch.block[0] = kGpuBlockSizeX;
-    dispatch.block[1] = 1;
-    dispatch.block[2] = 1;
-    dispatch.grid[0] = (total_items + kGpuBlockSizeX - 1u) / kGpuBlockSizeX;
-    dispatch.grid[1] = 1;
-    dispatch.grid[2] = 1;
-    return mod.launch(dispatch, args, &err);
-}
-
-bool validate_dispatch(MirKernelKind kind, std::span<const brass::verify::GpuDispatchArg> args) {
-    return brass::verify::validate_gpu_dispatch_contract(mir_image_kernel_contract(kind), args);
-}
-
 } // namespace
 
 brass::Function* build_mir_image_kernel(
@@ -513,8 +481,19 @@ bool compile_mir_kernel_gpu_targets(
     uint32_t local_size_x
 ) {
     out = {};
+    brass::Module opt_mod("broimage_gpu_opt");
+    if (fn.parent()) opt_mod.copy_declarations_from(*fn.parent());
+    brass::Function* opt_fn = brass::clone_function(fn, opt_mod);
+    if (!opt_fn) return false;
+
+    brass::GpuOptOptions gopt;
+    gopt.opt_level = 2;
+    gopt.enable_fma = true;
+    gopt.enable_load_coalesce = true;
+    brass::optimize_gpu_function(*opt_fn, opt_mod, gopt);
+
     brass::DiagnosticReporter diag;
-    out.portability_ok = brass::verify_gpu_portability(fn, {}, &diag);
+    out.portability_ok = brass::verify_gpu_portability(*opt_fn, {}, &diag);
     out.portability_diagnostics = diag.format_all();
     if (!out.portability_ok) {
         return false;
@@ -523,464 +502,15 @@ bool compile_mir_kernel_gpu_targets(
     brass::target::SpirvOptions spv_opts;
     spv_opts.stage = brass::target::SpirvStage::Compute;
     spv_opts.local_size_x = local_size_x;
-    out.spirv = brass::target::SpirvTarget::compile(fn, spv_opts);
+    out.spirv = brass::target::SpirvTarget::compile(*opt_fn, spv_opts);
 
-    out.ptx = brass::target::PtxTarget::emit_function(fn);
+    out.ptx = brass::target::PtxTarget::emit_function(*opt_fn);
 
     brass::target::MslOptions msl_opts;
     msl_opts.workgroup_x = local_size_x;
-    out.msl = brass::target::MslTarget::compile(fn, msl_opts);
+    out.msl = brass::target::MslTarget::compile(*opt_fn, msl_opts);
 
     return !out.spirv.words.empty() && !out.ptx.empty() && !out.msl.source.empty();
 }
 
-MirImageKernelCompiler& MirImageKernelCompiler::instance() {
-    static MirImageKernelCompiler s_instance;
-    return s_instance;
-}
-
-bool MirImageKernelCompiler::is_cpu_supported() {
-    return brass::Target::host().is_x64() || brass::Target::host().is_aarch64();
-}
-
-bool MirImageKernelCompiler::is_gpu_vulkan_available() {
-    return brass::gpu::vulkan_available();
-}
-
-void MirImageKernelCompiler::clear_cache() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    cpu_cache_.clear();
-    spirv_cache_.clear();
-}
-
-size_t MirImageKernelCompiler::cpu_cache_size() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return cpu_cache_.size();
-}
-
-size_t MirImageKernelCompiler::gpu_cache_size() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return spirv_cache_.size();
-}
-
-template <typename FnPtr>
-FnPtr MirImageKernelCompiler::get_or_compile_cpu(MirKernelKind kind) {
-    if (!is_cpu_supported()) return nullptr;
-    const uint8_t key = static_cast<uint8_t>(kind);
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = cpu_cache_.find(key);
-        if (it != cpu_cache_.end() && it->second.is_valid()) {
-            return it->second.as<FnPtr>();
-        }
-    }
-
-    const char* name = default_kernel_name(kind, MirExecTarget::CpuSimd);
-    brass::Module mod(name);
-    brass::Function* fn = build_mir_image_kernel(mod, kind, MirExecTarget::CpuSimd, name);
-    if (!fn) return nullptr;
-
-    brass::codegen::KernelJit jit(make_cpu_simd_options());
-    brass::codegen::KernelFunction kfn = jit.compile(mod, name);
-    if (!kfn.is_valid()) return nullptr;
-
-    FnPtr ptr = kfn.as<FnPtr>();
-    std::lock_guard<std::mutex> lock(mutex_);
-    cpu_cache_[key] = std::move(kfn);
-    return ptr;
-}
-
-const brass::target::SpirvKernel* MirImageKernelCompiler::get_or_compile_spirv(MirKernelKind kind) {
-    const uint8_t key = static_cast<uint8_t>(kind);
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = spirv_cache_.find(key);
-        if (it != spirv_cache_.end()) {
-            return &it->second;
-        }
-    }
-
-    const char* name = default_kernel_name(kind, MirExecTarget::Gpu);
-    brass::Module mod(name);
-    brass::Function* fn = build_mir_image_kernel(mod, kind, MirExecTarget::Gpu, name);
-    if (!fn) return nullptr;
-
-    const brass::verify::GpuKernelContract contract = mir_image_kernel_contract(kind);
-    brass::GpuOptOptions gopt;
-    gopt.opt_level = 1;
-    gopt.enable_fma = true;
-    gopt.enable_proof_guided_opt = true;
-    gopt.contract = &contract;
-    brass::optimize_gpu_function(*fn, mod, gopt);
-
-    brass::DiagnosticReporter diag;
-    if (!brass::verify_gpu_portability(*fn, {}, &diag)) {
-        return nullptr;
-    }
-
-    brass::target::SpirvOptions spv_opts;
-    spv_opts.stage = brass::target::SpirvStage::Compute;
-    spv_opts.local_size_x = kGpuBlockSizeX;
-    brass::target::SpirvKernel spv = brass::target::SpirvTarget::compile(*fn, spv_opts);
-    if (spv.words.empty()) return nullptr;
-
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto [it, inserted] = spirv_cache_.emplace(key, std::move(spv));
-    (void)inserted;
-    return &it->second;
-}
-
-bool MirImageKernelCompiler::execute_affine_clamp_f32_cpu(
-    const float* src, float* dst, int width, int height, int channels,
-    float alpha, float beta, float clamp_lo, float clamp_hi
-) {
-    if (!src || !dst || width <= 0 || height <= 0 || channels <= 0) return false;
-    auto fn = get_or_compile_cpu<MirAffineClampF32Fn>(MirKernelKind::AffineClampF32);
-    if (!fn) return false;
-    const int32_t total = static_cast<int32_t>(width) * height * channels;
-    fn(src, dst, total, alpha, beta, clamp_lo, clamp_hi);
-    return true;
-}
-
-bool MirImageKernelCompiler::execute_rgb_to_gray_f32_cpu(
-    const float* src_rgb, float* dst_gray, int width, int height
-) {
-    if (!src_rgb || !dst_gray || width <= 0 || height <= 0) return false;
-    auto fn = get_or_compile_cpu<MirRgbToGrayF32Fn>(MirKernelKind::RgbToGrayF32);
-    if (!fn) return false;
-    fn(src_rgb, dst_gray, width, height);
-    return true;
-}
-
-bool MirImageKernelCompiler::execute_chw_normalize_f32_cpu(
-    const float* src_chw, float* dst_chw, int width, int height,
-    const float mean[3], const float std_dev[3]
-) {
-    if (!src_chw || !dst_chw || width <= 0 || height <= 0) return false;
-    const float def_m[3] = {0.0f, 0.0f, 0.0f};
-    const float def_s[3] = {1.0f, 1.0f, 1.0f};
-    const float* m = mean ? mean : def_m;
-    const float* s = std_dev ? std_dev : def_s;
-    const float inv_s[3] = {
-        s[0] != 0.0f ? (1.0f / s[0]) : 0.0f,
-        s[1] != 0.0f ? (1.0f / s[1]) : 0.0f,
-        s[2] != 0.0f ? (1.0f / s[2]) : 0.0f,
-    };
-    auto fn = get_or_compile_cpu<MirChwNormalizeF32Fn>(MirKernelKind::ChwNormalizeF32);
-    if (!fn) return false;
-    fn(src_chw, dst_chw, width, height, m[0], m[1], m[2], inv_s[0], inv_s[1], inv_s[2]);
-    return true;
-}
-
-bool MirImageKernelCompiler::execute_separable_blur_1d_f32_cpu(
-    const float* src, float* dst, const float* weights,
-    int width, int height, int radius, bool horizontal
-) {
-    if (!src || !dst || !weights || width <= 0 || height <= 0 || radius < 0) return false;
-    const MirKernelKind kind = horizontal ? MirKernelKind::SeparableBlurHF32
-                                          : MirKernelKind::SeparableBlurVF32;
-    auto fn = get_or_compile_cpu<MirSeparableBlur1DF32Fn>(kind);
-    if (!fn) return false;
-    fn(src, dst, weights, width, height, radius);
-    return true;
-}
-
-bool MirImageKernelCompiler::execute_separable_blur_f32_cpu(
-    const float* src, float* dst, const float* weights,
-    int width, int height, int radius
-) {
-    if (!src || !dst || !weights || width <= 0 || height <= 0 || radius < 0) return false;
-    std::vector<float> tmp(static_cast<size_t>(width) * height);
-    return execute_separable_blur_1d_f32_cpu(src, tmp.data(), weights, width, height, radius, true) &&
-           execute_separable_blur_1d_f32_cpu(tmp.data(), dst, weights, width, height, radius, false);
-}
-
-bool MirImageKernelCompiler::execute_bilinear_resize_f32_cpu(
-    const float* src, int src_w, int src_h,
-    float* dst, int dst_w, int dst_h
-) {
-    if (!src || !dst || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) return false;
-    auto fn = get_or_compile_cpu<MirBilinearResizeF32Fn>(MirKernelKind::BilinearResizeF32);
-    if (!fn) return false;
-    fn(src, dst, src_w, src_h, dst_w, dst_h);
-    return true;
-}
-
-bool MirImageKernelCompiler::execute_affine_clamp_f32_gpu(
-    const float* src, float* dst, int width, int height, int channels,
-    float alpha, float beta, float clamp_lo, float clamp_hi
-) {
-    if (!src || !dst || width <= 0 || height <= 0 || channels <= 0) return false;
-    if (!is_gpu_vulkan_available()) return false;
-    const auto* spv = get_or_compile_spirv(MirKernelKind::AffineClampF32);
-    if (!spv) return false;
-
-    const size_t total = static_cast<size_t>(width) * height * channels;
-    const size_t bytes = total * sizeof(float);
-    brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(bytes);
-    brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(bytes);
-    if (!d_src.valid() || !d_dst.valid() || !d_src.upload(src, bytes)) return false;
-    const brass::verify::GpuDispatchArg cargs[] = {
-        brass::verify::GpuDispatchArg::buffer(bytes),
-        brass::verify::GpuDispatchArg::buffer(bytes),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(total)),
-    };
-    if (!validate_dispatch(MirKernelKind::AffineClampF32, cargs)) return false;
-
-    if (!launch_vulkan_1d(
-            *spv, static_cast<uint32_t>(total),
-            {d_src, d_dst, static_cast<int32_t>(total), alpha, beta, clamp_lo, clamp_hi})) {
-        return false;
-    }
-    return d_dst.download(dst, bytes);
-}
-
-bool MirImageKernelCompiler::execute_rgb_to_gray_f32_gpu(
-    const float* src_rgb, float* dst_gray, int width, int height
-) {
-    if (!src_rgb || !dst_gray || width <= 0 || height <= 0) return false;
-    if (!is_gpu_vulkan_available()) return false;
-    const auto* spv = get_or_compile_spirv(MirKernelKind::RgbToGrayF32);
-    if (!spv) return false;
-
-    const size_t total = static_cast<size_t>(width) * height;
-    const size_t src_bytes = total * 3 * sizeof(float);
-    const size_t dst_bytes = total * sizeof(float);
-    brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(src_bytes);
-    brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(dst_bytes);
-    if (!d_src.valid() || !d_dst.valid() || !d_src.upload(src_rgb, src_bytes)) return false;
-    const brass::verify::GpuDispatchArg cargs[] = {
-        brass::verify::GpuDispatchArg::buffer(src_bytes),
-        brass::verify::GpuDispatchArg::buffer(dst_bytes),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(width)),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(height)),
-    };
-    if (!validate_dispatch(MirKernelKind::RgbToGrayF32, cargs)) return false;
-
-    if (!launch_vulkan_1d(
-            *spv, static_cast<uint32_t>(total),
-            {d_src, d_dst, static_cast<int32_t>(width), static_cast<int32_t>(height)})) {
-        return false;
-    }
-    return d_dst.download(dst_gray, dst_bytes);
-}
-
-bool MirImageKernelCompiler::execute_chw_normalize_f32_gpu(
-    const float* src_chw, float* dst_chw, int width, int height,
-    const float mean[3], const float std_dev[3]
-) {
-    if (!src_chw || !dst_chw || width <= 0 || height <= 0) return false;
-    if (!is_gpu_vulkan_available()) return false;
-    const auto* spv = get_or_compile_spirv(MirKernelKind::ChwNormalizeF32);
-    if (!spv) return false;
-
-    const float def_m[3] = {0.0f, 0.0f, 0.0f};
-    const float def_s[3] = {1.0f, 1.0f, 1.0f};
-    const float* m = mean ? mean : def_m;
-    const float* s = std_dev ? std_dev : def_s;
-    const float inv_s[3] = {
-        s[0] != 0.0f ? (1.0f / s[0]) : 0.0f,
-        s[1] != 0.0f ? (1.0f / s[1]) : 0.0f,
-        s[2] != 0.0f ? (1.0f / s[2]) : 0.0f,
-    };
-
-    const size_t plane = static_cast<size_t>(width) * height;
-    const size_t bytes = plane * 3 * sizeof(float);
-    brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(bytes);
-    brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(bytes);
-    if (!d_src.valid() || !d_dst.valid() || !d_src.upload(src_chw, bytes)) return false;
-    const brass::verify::GpuDispatchArg cargs[] = {
-        brass::verify::GpuDispatchArg::buffer(bytes),
-        brass::verify::GpuDispatchArg::buffer(bytes),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(width)),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(height)),
-    };
-    if (!validate_dispatch(MirKernelKind::ChwNormalizeF32, cargs)) return false;
-
-    if (!launch_vulkan_1d(
-            *spv, static_cast<uint32_t>(plane),
-            {d_src, d_dst, static_cast<int32_t>(width), static_cast<int32_t>(height),
-             m[0], m[1], m[2], inv_s[0], inv_s[1], inv_s[2]})) {
-        return false;
-    }
-    return d_dst.download(dst_chw, bytes);
-}
-
-bool MirImageKernelCompiler::execute_separable_blur_1d_f32_gpu(
-    const float* src, float* dst, const float* weights,
-    int width, int height, int radius, bool horizontal
-) {
-    if (!src || !dst || !weights || width <= 0 || height <= 0 || radius < 0) return false;
-    if (!is_gpu_vulkan_available()) return false;
-    const MirKernelKind kind = horizontal ? MirKernelKind::SeparableBlurHF32
-                                          : MirKernelKind::SeparableBlurVF32;
-    const auto* spv = get_or_compile_spirv(kind);
-    if (!spv) return false;
-
-    const size_t total = static_cast<size_t>(width) * height;
-    const size_t img_bytes = total * sizeof(float);
-    const size_t w_bytes = static_cast<size_t>(radius * 2 + 1) * sizeof(float);
-    brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(img_bytes);
-    brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(img_bytes);
-    brass::gpu::VulkanBuffer d_weights = brass::gpu::VulkanBuffer::alloc(w_bytes);
-    if (!d_src.valid() || !d_dst.valid() || !d_weights.valid()) return false;
-    if (!d_src.upload(src, img_bytes) || !d_weights.upload(weights, w_bytes)) return false;
-    const brass::verify::GpuDispatchArg cargs[] = {
-        brass::verify::GpuDispatchArg::buffer(img_bytes), brass::verify::GpuDispatchArg::buffer(img_bytes),
-        brass::verify::GpuDispatchArg::buffer(w_bytes), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(width)),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(height)), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(radius)),
-    };
-    if (!validate_dispatch(kind, cargs)) return false;
-
-    if (!launch_vulkan_1d(
-            *spv, static_cast<uint32_t>(total),
-            {d_src, d_dst, d_weights,
-             static_cast<int32_t>(width), static_cast<int32_t>(height), static_cast<int32_t>(radius)})) {
-        return false;
-    }
-    return d_dst.download(dst, img_bytes);
-}
-
-bool MirImageKernelCompiler::execute_separable_blur_f32_gpu(
-    const float* src, float* dst, const float* weights,
-    int width, int height, int radius
-) {
-    if (!src || !dst || !weights || width <= 0 || height <= 0 || radius < 0) return false;
-    if (!is_gpu_vulkan_available()) return false;
-    const auto* spv_h = get_or_compile_spirv(MirKernelKind::SeparableBlurHF32);
-    const auto* spv_v = get_or_compile_spirv(MirKernelKind::SeparableBlurVF32);
-    if (!spv_h || !spv_v) return false;
-
-    const size_t total = static_cast<size_t>(width) * height;
-    const size_t img_bytes = total * sizeof(float);
-    const size_t w_bytes = static_cast<size_t>(radius * 2 + 1) * sizeof(float);
-    brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(img_bytes);
-    brass::gpu::VulkanBuffer d_tmp = brass::gpu::VulkanBuffer::alloc(img_bytes);
-    brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(img_bytes);
-    brass::gpu::VulkanBuffer d_weights = brass::gpu::VulkanBuffer::alloc(w_bytes);
-    if (!d_src.valid() || !d_tmp.valid() || !d_dst.valid() || !d_weights.valid()) return false;
-    if (!d_src.upload(src, img_bytes) || !d_weights.upload(weights, w_bytes)) return false;
-    const brass::verify::GpuDispatchArg cargs[] = {
-        brass::verify::GpuDispatchArg::buffer(img_bytes), brass::verify::GpuDispatchArg::buffer(img_bytes),
-        brass::verify::GpuDispatchArg::buffer(w_bytes), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(width)),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(height)), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(radius)),
-    };
-    if (!validate_dispatch(MirKernelKind::SeparableBlurHF32, cargs) ||
-        !validate_dispatch(MirKernelKind::SeparableBlurVF32, cargs)) return false;
-
-    if (!launch_vulkan_1d(
-            *spv_h, static_cast<uint32_t>(total),
-            {d_src, d_tmp, d_weights,
-             static_cast<int32_t>(width), static_cast<int32_t>(height), static_cast<int32_t>(radius)})) {
-        return false;
-    }
-    if (!launch_vulkan_1d(
-            *spv_v, static_cast<uint32_t>(total),
-            {d_tmp, d_dst, d_weights,
-             static_cast<int32_t>(width), static_cast<int32_t>(height), static_cast<int32_t>(radius)})) {
-        return false;
-    }
-    return d_dst.download(dst, img_bytes);
-}
-
-bool MirImageKernelCompiler::execute_bilinear_resize_f32_gpu(
-    const float* src, int src_w, int src_h,
-    float* dst, int dst_w, int dst_h
-) {
-    if (!src || !dst || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) return false;
-    if (!is_gpu_vulkan_available()) return false;
-    const auto* spv = get_or_compile_spirv(MirKernelKind::BilinearResizeF32);
-    if (!spv) return false;
-
-    const size_t src_bytes = static_cast<size_t>(src_w) * src_h * sizeof(float);
-    const size_t dst_total = static_cast<size_t>(dst_w) * dst_h;
-    const size_t dst_bytes = dst_total * sizeof(float);
-    brass::gpu::VulkanBuffer d_src = brass::gpu::VulkanBuffer::alloc(src_bytes);
-    brass::gpu::VulkanBuffer d_dst = brass::gpu::VulkanBuffer::alloc(dst_bytes);
-    if (!d_src.valid() || !d_dst.valid() || !d_src.upload(src, src_bytes)) return false;
-    const brass::verify::GpuDispatchArg cargs[] = {
-        brass::verify::GpuDispatchArg::buffer(src_bytes), brass::verify::GpuDispatchArg::buffer(dst_bytes),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(src_w)), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(src_h)),
-        brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(dst_w)), brass::verify::GpuDispatchArg::scalar(static_cast<uint64_t>(dst_h)),
-    };
-    if (!validate_dispatch(MirKernelKind::BilinearResizeF32, cargs)) return false;
-
-    if (!launch_vulkan_1d(
-            *spv, static_cast<uint32_t>(dst_total),
-            {d_src, d_dst,
-             static_cast<int32_t>(src_w), static_cast<int32_t>(src_h),
-             static_cast<int32_t>(dst_w), static_cast<int32_t>(dst_h)})) {
-        return false;
-    }
-    return d_dst.download(dst, dst_bytes);
-}
-
 } // namespace broimage::jit
-
-namespace broimage {
-
-bool mir_affine_clamp_f32(
-    const float* src, float* dst, int width, int height, int channels,
-    float alpha, float beta, float clamp_lo, float clamp_hi, bool prefer_gpu
-) {
-    auto& c = jit::MirImageKernelCompiler::instance();
-    if (prefer_gpu && jit::MirImageKernelCompiler::is_gpu_vulkan_available()) {
-        if (c.execute_affine_clamp_f32_gpu(src, dst, width, height, channels, alpha, beta, clamp_lo, clamp_hi)) {
-            return true;
-        }
-    }
-    return c.execute_affine_clamp_f32_cpu(src, dst, width, height, channels, alpha, beta, clamp_lo, clamp_hi);
-}
-
-bool mir_rgb_to_gray_f32(
-    const float* src_rgb, float* dst_gray, int width, int height, bool prefer_gpu
-) {
-    auto& c = jit::MirImageKernelCompiler::instance();
-    if (prefer_gpu && jit::MirImageKernelCompiler::is_gpu_vulkan_available()) {
-        if (c.execute_rgb_to_gray_f32_gpu(src_rgb, dst_gray, width, height)) {
-            return true;
-        }
-    }
-    return c.execute_rgb_to_gray_f32_cpu(src_rgb, dst_gray, width, height);
-}
-
-bool mir_chw_normalize_f32(
-    const float* src_chw, float* dst_chw, int width, int height,
-    const float mean[3], const float std_dev[3], bool prefer_gpu
-) {
-    auto& c = jit::MirImageKernelCompiler::instance();
-    if (prefer_gpu && jit::MirImageKernelCompiler::is_gpu_vulkan_available()) {
-        if (c.execute_chw_normalize_f32_gpu(src_chw, dst_chw, width, height, mean, std_dev)) {
-            return true;
-        }
-    }
-    return c.execute_chw_normalize_f32_cpu(src_chw, dst_chw, width, height, mean, std_dev);
-}
-
-bool mir_separable_blur_f32(
-    const float* src, float* dst, int width, int height,
-    const float* weights, int radius, bool prefer_gpu
-) {
-    auto& c = jit::MirImageKernelCompiler::instance();
-    if (prefer_gpu && jit::MirImageKernelCompiler::is_gpu_vulkan_available()) {
-        if (c.execute_separable_blur_f32_gpu(src, dst, weights, width, height, radius)) {
-            return true;
-        }
-    }
-    return c.execute_separable_blur_f32_cpu(src, dst, weights, width, height, radius);
-}
-
-bool mir_bilinear_resize_f32(
-    const float* src, int src_w, int src_h,
-    float* dst, int dst_w, int dst_h, bool prefer_gpu
-) {
-    auto& c = jit::MirImageKernelCompiler::instance();
-    if (prefer_gpu && jit::MirImageKernelCompiler::is_gpu_vulkan_available()) {
-        if (c.execute_bilinear_resize_f32_gpu(src, src_w, src_h, dst, dst_w, dst_h)) {
-            return true;
-        }
-    }
-    return c.execute_bilinear_resize_f32_cpu(src, src_w, src_h, dst, dst_w, dst_h);
-}
-
-} // namespace broimage

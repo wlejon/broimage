@@ -107,9 +107,12 @@ Value imageGradient(Value, std::span<const Value> args) {
     std::vector<uint8_t> outBytes;
     broimage::gradient(stops.data(), static_cast<int>(stopCount), n, outBytes);
 
-    ev::Persistent ab(ev::createArrayBuffer(
-        std::span<const uint8_t>(outBytes.data(), outBytes.size())));
-    return ev::createTypedArrayView(ev::elements::Uint8, ab.get(), 0, static_cast<uint32_t>(outBytes.size()));
+    Value outArr = ev::createTypedArray(ev::elements::Uint8, static_cast<uint32_t>(outBytes.size()));
+    const auto info = ev::typedArrayInfo(outArr);
+    if (info.data && !outBytes.empty()) {
+        std::memcpy(info.data, outBytes.data(), outBytes.size());
+    }
+    return outArr;
 }
 
 Value imageAlloc(Value, std::span<const Value> args) {

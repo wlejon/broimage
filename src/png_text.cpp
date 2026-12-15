@@ -58,13 +58,13 @@ bool valid_keyword(const std::string& k) {
 
 bool inflate_zlib(const uint8_t* p, std::size_t n, std::string& out) {
     if (n == 0 || n > static_cast<std::size_t>(INT32_MAX)) return false;
-    int len = 0;
-    char* buf = stbi_zlib_decode_malloc(reinterpret_cast<const char*>(p), static_cast<int>(n), &len);
-    if (!buf) return false;
-    bool ok = len >= 0 && len <= kMaxInflatedText;
-    if (ok) out.assign(buf, static_cast<std::size_t>(len));
-    std::free(buf);
-    return ok;
+    std::string buf(static_cast<std::size_t>(kMaxInflatedText), '\0');
+    const int len = stbi_zlib_decode_buffer(buf.data(), kMaxInflatedText,
+                                            reinterpret_cast<const char*>(p), static_cast<int>(n));
+    if (len < 0 || len > kMaxInflatedText) return false;
+    buf.resize(static_cast<std::size_t>(len));
+    out = std::move(buf);
+    return true;
 }
 
 // Keyword up to the first NUL; returns the offset just past it, or 0 when malformed.

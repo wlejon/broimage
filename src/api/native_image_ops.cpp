@@ -125,9 +125,11 @@ Value imageAlloc(Value, std::span<const Value> args) {
         return ev::throwRangeError("alloc: dimensions must be positive");
 
     std::string dtype = reader.getString(3, "float32");
-    size_t count = static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(channels);
-    if (count > static_cast<size_t>(INT32_MAX))
+    const uint64_t wh = static_cast<uint64_t>(w) * static_cast<uint64_t>(h);
+    if (wh > static_cast<uint64_t>(INT32_MAX) ||
+        static_cast<uint64_t>(channels) > static_cast<uint64_t>(INT32_MAX) / wh)
         return ev::throwRangeError("alloc: w*h*channels is too large");
+    const size_t count = static_cast<size_t>(wh * static_cast<uint64_t>(channels));
     ElementKind kind;
     if (dtype == "float32")      { kind = ev::elements::Float32;      }
     else if (dtype == "float64") { kind = ev::elements::Float64;      }

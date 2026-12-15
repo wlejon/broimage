@@ -114,22 +114,23 @@ bool tiff_packbits(const uint8_t* src, std::size_t n, uint8_t* dst, std::size_t 
 }
 
 bool tiff_inflate(const uint8_t* src, std::size_t n, uint8_t* dst, std::size_t expected) {
+    constexpr std::size_t kMaxChunkBytes = 64u * 1024u * 1024u;
     constexpr std::size_t kIntMax = std::size_t(std::numeric_limits<int>::max());
-    if (n > kIntMax || expected > kIntMax) return false;
+    if (n > kIntMax || expected > kMaxChunkBytes) return false;
     // stb's buffer variant fails rather than writing past `olen`; a stream
-    // that inflates to more than the chunk holds is decoded into a scratch
-    // buffer one byte larger so the excess is detected and dropped.
+    // that inflates slightly past the chunk is decoded into a bounded scratch
+    // buffer so excess padding is tolerated without allowing decompression bombs.
     const int got = stbi_zlib_decode_buffer(reinterpret_cast<char*>(dst), int(expected),
                                             reinterpret_cast<const char*>(src), int(n));
     if (got >= 0) return std::size_t(got) == expected;
-    int len = 0;
-    char* all = stbi_zlib_decode_malloc_guesssize(reinterpret_cast<const char*>(src), int(n),
-                                                  int(expected) + 1, &len);
-    if (!all) return false;
-    const bool ok = std::size_t(len) >= expected;
-    if (ok) std::memcpy(dst, all, expected);
-    stbi_image_free(all);
-    return ok;
+    const std::size_t slack = expected + std::min<std::size_t>(expected, 64u * 1024u) + 64u;
+    if (slack > kMaxChunkBytes) return false;
+    std::vector<uint8_t> scratch(slack);
+    const int len = stbi_zlib_decode_buffer(reinterpret_cast<char*>(scratch.data()), int(scratch.size()),
+                                            reinterpret_cast<const char*>(src), int(n));
+    if (len < 0 || std::size_t(len) < expected) return false;
+    std::memcpy(dst, scratch.data(), expected);
+    return true;
 }
 
 bool tiff_jpeg(const uint8_t* tables, std::size_t tables_n, const uint8_t* src, std::size_t n, bool rgb,

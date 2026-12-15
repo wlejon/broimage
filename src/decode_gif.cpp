@@ -269,6 +269,9 @@ private:
                 std::memcpy(&saved_[std::size_t(y - y0) * row], &canvas_[(std::size_t(y) * W + x0) * 4], row);
         }
 
+        constexpr uint64_t kMaxGifFramePixels = 64ull * 1024ull * 1024ull;
+        if (fw < 0 || fh < 0 || uint64_t(fw) * uint64_t(fh) > kMaxGifFramePixels)
+            return fail(error, "GIF frame dimensions exceed the limit");
         indices_.resize(std::size_t(fw) * fh);
         std::size_t produced = 0;
         if (!lzw_decode(d_, n_, p_, indices_, produced)) return fail(error, "the GIF's image data is truncated");

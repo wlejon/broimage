@@ -8,6 +8,7 @@
 #include "broimage/codec.h"
 
 #include "decode_heif.h"
+#include "decode_jpeg.h"
 #include "heif_os.h"
 #include "heif_parse.h"
 #include "heif_yuv.h"
@@ -254,6 +255,8 @@ bool render_item(const HeifFile& f, uint32_t id, Target t, int depth, std::strin
 bool render_grid(const HeifFile& f, const HeifItem& it, const Target& t, int depth, std::string* why) {
     Grid g;
     if (!read_grid(f, it, g, why)) return false;
+    if (g.rows <= 0 || g.columns <= 0 || uint64_t(g.rows) * uint64_t(g.columns) > 16384u)
+        return fail(why, "HEIF: grid dimensions exceed the limit");
     const auto tiles = f.refs_from(it.id, "dimg");
     if (tiles.size() != std::size_t(g.rows) * std::size_t(g.columns))
         return fail(why, "HEIF: a grid's tile count does not match its rows and columns");
@@ -261,18 +264,21 @@ bool render_grid(const HeifFile& f, const HeifItem& it, const Target& t, int dep
     // Every tile has the same size (HEIF 6.6.2.3); its ispe gives it.
     const HeifItem* first = f.item(tiles[0]);
     int tw = 0, th = 0;
-    if (!first || !item_size(f, *first, tw, th)) return fail(why, "HEIF: a grid tile has no size (ispe)");
+    if (!first || !item_size(f, *first, tw, th) || tw <= 0 || th <= 0)
+        return fail(why, "HEIF: a grid tile has no valid size (ispe)");
     if (uint64_t(tw) * uint64_t(g.columns) < g.width || uint64_t(th) * uint64_t(g.rows) < g.height)
         return fail(why, "HEIF: a grid's tiles do not cover its output size");
     HeifNclx grid_nclx;
     if (const HeifProp* p = f.prop(it, "colr")) read_nclx(*p, grid_nclx);
     for (int r = 0; r < g.rows; ++r) {
         for (int c = 0; c < g.columns; ++c) {
+            const int64_t x0 = int64_t(t.x0) + int64_t(c) * int64_t(tw);
+            const int64_t y0 = int64_t(t.y0) + int64_t(r) * int64_t(th);
+            if (x0 >= t.canvas->width || y0 >= t.canvas->height) continue;
             Target tt = t;
-            tt.x0 = t.x0 + c * tw;
-            tt.y0 = t.y0 + r * th;
+            tt.x0 = int(x0);
+            tt.y0 = int(y0);
             if (grid_nclx.present) tt.nclx = &grid_nclx;
-            if (tt.x0 >= t.canvas->width || tt.y0 >= t.canvas->height) continue;
             if (!render_item(f, tiles[std::size_t(r) * std::size_t(g.columns) + std::size_t(c)], tt, depth + 1, why))
                 return false;
         }
@@ -300,8 +306,10 @@ bool render_item(const HeifFile& f, uint32_t id, Target t, int depth, std::strin
     if (fourcc_is(it->type, "jpeg")) {
         std::vector<uint8_t> data;
         if (!f.item_data(*it, data, why)) return false;
+        if (!detail::is_jpeg(data.data(), data.size()))
+            return fail(why, "HEIF: jpeg item does not contain JPEG data");
         Image j;
-        if (!decode_memory(data.data(), data.size(), j, why)) return false;
+        if (!detail::jpeg_decode(data.data(), data.size(), 8, j, why)) return false;
         if (t.canvas->pixels.empty() && !alloc_canvas(*t.canvas, uint64_t(j.width), uint64_t(j.height), why))
             return false;
         Image& c = *t.canvas;

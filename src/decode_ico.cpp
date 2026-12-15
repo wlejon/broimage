@@ -52,8 +52,10 @@ bool read_dib(const uint8_t* p, std::size_t n, Dib& d) {
 
 bool entry_size(Entry& e) {
     if (e.size >= 8 && std::memcmp(e.data, kPngSig, 8) == 0) {
+        if (e.size > std::size_t(INT32_MAX)) return false;
         int w = 0, h = 0, c = 0;
         if (!stbi_info_from_memory(e.data, int(e.size), &w, &h, &c)) return false;
+        if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return false;
         e.png = true;
         e.width = w;
         e.height = h;
@@ -116,28 +118,37 @@ bool decode_dib(const uint8_t* p, std::size_t n, int& outW, int& outH,
     Dib d;
     if (!read_dib(p, n, d)) return false;
     const int W = d.width, H = d.height;
+    if (W <= 0 || H <= 0 || W > 16384 || H > 16384) return false;
 
     std::size_t pos = d.headerSize;
+    if (pos > n) return false;
     // BI_BITFIELDS in a 40-byte header puts its three masks after it.
-    if (d.compression == 3 && d.headerSize == 40) pos += 12;
+    if (d.compression == 3 && d.headerSize == 40) {
+        if (n - pos < 12) return false;
+        pos += 12;
+    }
 
     const uint8_t* palette = nullptr;
     uint32_t paletteCount = 0;
     if (d.bpp <= 8) {
         paletteCount = d.colors ? d.colors : (1u << d.bpp);
         if (paletteCount > 256) return false;
-        if (pos + std::size_t(paletteCount) * 4 > n) return false;
+        if (std::size_t(paletteCount) * 4 > n - pos) return false;
         palette = p + pos;
         pos += std::size_t(paletteCount) * 4;
     }
 
-    const std::size_t xorStride = ((std::size_t(W) * d.bpp + 31) / 32) * 4;
-    const std::size_t andStride = ((std::size_t(W) + 31) / 32) * 4;
-    if (pos + xorStride * H > n) return false;
+    const uint64_t xorStride64 = ((uint64_t(W) * uint64_t(d.bpp) + 31ull) / 32ull) * 4ull;
+    const uint64_t andStride64 = ((uint64_t(W) + 31ull) / 32ull) * 4ull;
+    const uint64_t xorBytes = xorStride64 * uint64_t(H);
+    const uint64_t andBytes = andStride64 * uint64_t(H);
+    if (xorBytes > n - pos) return false;
+    const std::size_t xorStride = std::size_t(xorStride64);
+    const std::size_t andStride = std::size_t(andStride64);
     const uint8_t* xorBits = p + pos;
-    pos += xorStride * H;
+    pos += std::size_t(xorBytes);
     // Some writers leave the mask off a 32-bit image; its alpha is enough then.
-    const uint8_t* andBits = (pos + andStride * H <= n) ? p + pos : nullptr;
+    const uint8_t* andBits = (andBytes <= n - pos) ? p + pos : nullptr;
     if (!andBits && d.bpp != 32) return false;
 
     rgba.assign(std::size_t(W) * H * 4, 0);
@@ -206,10 +217,15 @@ bool ico_decode(const uint8_t* data, std::size_t size, int& width, int& height,
     Entry e;
     if (!best_entry(data, size, e, /*partial=*/false)) return false;
     if (e.png) {
+        if (e.size > std::size_t(INT32_MAX)) return false;
         int w = 0, h = 0, c = 0;
         unsigned char* px = stbi_load_from_memory(e.data, int(e.size), &w, &h, &c, 4);
         if (!px) return false;
-        rgba.assign(px, px + std::size_t(w) * h * 4);
+        if (w <= 0 || h <= 0 || w > 16384 || h > 16384) {
+            stbi_image_free(px);
+            return false;
+        }
+        rgba.assign(px, px + std::size_t(w) * std::size_t(h) * 4);
         stbi_image_free(px);
         width = w;
         height = h;

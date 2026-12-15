@@ -111,17 +111,23 @@ bool decode_samples(const uint8_t* data, std::size_t size, const TiffLayout& l, 
                     if (!tiff_jpeg(l.jpeg_tables, l.jpeg_tables_n, src, std::size_t(cnt), l.photometric == 2,
                                    int(g.cs), px, jw, jh))
                         return fail(why, "a TIFF JPEG chunk did not decode");
-                    if (uint32_t(jw) < vis_w || uint32_t(jh) < vis_h)
+                    if (jw <= 0 || jh <= 0 || uint32_t(jw) < vis_w || uint32_t(jh) < vis_h)
                         return fail(why, "a TIFF JPEG chunk is smaller than its place in the image");
+                    const uint64_t needPx = uint64_t(jw) * uint64_t(jh) * uint64_t(g.cs);
+                    if (px.size() < needPx)
+                        return fail(why, "a TIFF JPEG chunk has unexpected channel count");
                     for (uint32_t y = 0; y < vis_h; ++y)
                         for (uint32_t x = 0; x < vis_w; ++x)
                             for (uint32_t s = 0; s < g.cs; ++s)
-                                samples[((y0 + y) * W + x0 + x) * spp + s] =
+                                samples[((y0 + y) * W + x0 + x) * spp + (l.planar == 2 ? p : s)] =
                                     S(px[(std::size_t(y) * jw + x) * g.cs + s]);
                     continue;
                 }
 
                 const uint32_t rows = stored_rows(l, cy);
+                constexpr uint64_t kMaxChunkBytes = 64u * 1024u * 1024u;
+                if (rows > 0 && g.row_bytes > kMaxChunkBytes / rows)
+                    return fail(why, "a TIFF chunk exceeds the size limit");
                 const std::size_t expected = std::size_t(g.row_bytes * rows);
                 raw.resize(expected);
                 if (!tiff_decompress_chunk(l.compression, l.fill_order, src, std::size_t(cnt), raw.data(), expected))

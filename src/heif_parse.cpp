@@ -497,9 +497,19 @@ bool HeifFile::item_data(const HeifItem& it, std::vector<uint8_t>& out, std::str
     std::size_t n = 0;
     if (!item_source(*this, it, src, n, why)) return false;
     if (it.extents.empty()) return fail(why, "HEIF: the item has no extents");
+    constexpr std::size_t kMaxItemBytes = 128u * 1024u * 1024u;
+    const std::size_t cap = std::min<std::size_t>(kMaxItemBytes, std::max<std::size_t>(n, 1024u * 1024u));
+    std::size_t total = 0;
     for (const auto& e : it.extents) {
         std::size_t off = 0, len = 0;
         if (!extent_range(it, e, n, off, len)) return fail(why, "HEIF: an item extent lies outside the file (truncated?)");
+        if (len > cap || total > cap - len) return fail(why, "HEIF: item extents exceed size limit");
+        total += len;
+    }
+    out.reserve(total);
+    for (const auto& e : it.extents) {
+        std::size_t off = 0, len = 0;
+        extent_range(it, e, n, off, len);
         out.insert(out.end(), src + off, src + off + len);
     }
     return true;

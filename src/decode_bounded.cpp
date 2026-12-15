@@ -44,9 +44,18 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         return false;
     }
     auto within = [&](uint64_t w, uint64_t h, uint64_t frames) {
+        if (w == 0 || h == 0 || frames == 0) {
+            fail(error, "invalid image dimensions", out);
+            return false;
+        }
         if ((limits.max_width > 0 && w > uint64_t(limits.max_width)) ||
             (limits.max_height > 0 && h > uint64_t(limits.max_height))) {
             fail(error, "image dimensions exceed the limit", out);
+            return false;
+        }
+        constexpr uint64_t kMaxU64 = std::numeric_limits<uint64_t>::max();
+        if (w > (kMaxU64 / 4) / h) {
+            fail(error, "decoded size exceeds the limit", out);
             return false;
         }
         const uint64_t bytes = w * h * 4;

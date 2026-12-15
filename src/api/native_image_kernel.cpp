@@ -3,6 +3,7 @@
 #if BROIMAGE_HAS_BROKERNEL
 #include <broimage/kernel_filter.h>
 
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -28,7 +29,7 @@ bool parseDims(Value wV, Value hV, const char* who, int& outW, int& outH) {
     }
     const double wd = wV.asNumber();
     const double hd = hV.asNumber();
-    if (wd < 0.0 || hd < 0.0 || wd > 65536.0 || hd > 65536.0) {
+    if (!std::isfinite(wd) || !std::isfinite(hd) || wd < 0.0 || hd < 0.0 || wd > 65536.0 || hd > 65536.0) {
         ev::throwRangeError(std::string(who) + ": invalid image dimensions");
         return false;
     }

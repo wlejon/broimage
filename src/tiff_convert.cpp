@@ -164,9 +164,11 @@ void convert_f32_to_int(const TiffLayout& l, const float* in, T* out) {
                 break;
             }
             case 5: {
-                const double k = 1.0 - std::clamp(double(s[3]) / norm_div, 0.0, 1.0);
+                const double kRaw = std::isfinite(s[3]) ? double(s[3]) / norm_div : 0.0;
+                const double k = 1.0 - std::clamp(kRaw, 0.0, 1.0);
                 for (int c = 0; c < 3; ++c) {
-                    const double v = (1.0 - std::clamp(double(s[c]) / norm_div, 0.0, 1.0)) * k;
+                    const double cRaw = std::isfinite(s[c]) ? double(s[c]) / norm_div : 0.0;
+                    const double v = (1.0 - std::clamp(cRaw, 0.0, 1.0)) * k;
                     d[c] = T(std::llround(v * out_max));
                 }
                 break;

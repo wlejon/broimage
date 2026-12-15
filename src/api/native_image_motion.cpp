@@ -7,6 +7,7 @@
 #include <broimage/motion.h>
 
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
 
@@ -66,18 +67,25 @@ Value imageBlockMotion(Value, std::span<const Value> args) {
     double lostTexture = 1.5;
     if (!readGrid(optsRoot.get(), &g, &threads, who) || !getPropF64(optsRoot.get(), "lostTexture", &lostTexture, 1.5))
         return ev::undefined();
-    const size_t W = size_t(g.width), H = size_t(g.height);
-    const size_t full = W * H, half = (W >> 1) * (H >> 1), quarter = (W >> 2) * (H >> 2);
+    const uint64_t W = uint64_t(g.width), H = uint64_t(g.height);
+    constexpr uint64_t kMaxPlane = uint64_t(1) << 30;
+    if (W > kMaxPlane || H > kMaxPlane || W > kMaxPlane / H)
+        return ev::throwRangeError("blockMotion: image dimensions overflow");
+    const size_t full = size_t(W * H), half = size_t((W >> 1) * (H >> 1)), quarter = size_t((W >> 2) * (H >> 2));
     if (!requirePlane(fa, full, who) || !requirePlane(fb, full, who) || !requirePlane(ha, half, who) ||
         !requirePlane(hb, half, who) || !requirePlane(qa, quarter, who) || !requirePlane(qb, quarter, who))
         return ev::undefined();
-    const size_t n = size_t(6) * g.nx * g.ny;
+    const uint64_t nxny = uint64_t(g.nx) * uint64_t(g.ny);
+    if (nxny > (uint64_t(UINT32_MAX) / 6ull) || nxny > (std::numeric_limits<size_t>::max() / 48ull))
+        return ev::throwRangeError("blockMotion: grid nx * ny too large");
+    const size_t n = size_t(6ull * nxny);
+    const size_t outBytes = n * 8;
     ev::Persistent outRoot(ev::getProperty(optsRoot.get(), "out"));
     if (ev::isUndefined(outRoot.get()) || ev::isNull(outRoot.get()))
         outRoot = ev::Persistent(ev::createTypedArray(ev::elements::Float64, static_cast<uint32_t>(n)));
     TypedArrayView out;
     if (!unpackTypedArray(outRoot.get(), "out", &out)) return ev::undefined();
-    if (out.kind != ev::elements::Float64 || out.byteLength < n * 8)
+    if (out.kind != ev::elements::Float64 || out.byteLength < outBytes)
         return ev::throwTypeError("blockMotion: out must be a Float64Array of 6 nx ny");
     if (!resolveViews({&fa, &fb, &ha, &hb, &qa, &qb, &out})) return ev::undefined();
     broimage::block_motion_u8(fa.data, fb.data, ha.data, hb.data, qa.data, qb.data, g, lostTexture,
@@ -100,7 +108,14 @@ Value imageBlockResidual(Value, std::span<const Value> args) {
     broimage::BlockMotionGrid g;
     int32_t threads = 0;
     if (!readGrid(optsRoot.get(), &g, &threads, who)) return ev::undefined();
-    const size_t half = size_t(g.width >> 1) * size_t(g.height >> 1), nb = size_t(g.nx) * g.ny;
+    const uint64_t halfW = uint64_t(g.width >> 1), halfH = uint64_t(g.height >> 1);
+    constexpr uint64_t kMaxPlane = uint64_t(1) << 30;
+    if (halfW > kMaxPlane || halfH > kMaxPlane || (halfH > 0 && halfW > kMaxPlane / halfH))
+        return ev::throwRangeError("blockResidual: image dimensions overflow");
+    const uint64_t nb64 = uint64_t(g.nx) * uint64_t(g.ny);
+    if (nb64 > std::numeric_limits<size_t>::max() / 8ull)
+        return ev::throwRangeError("blockResidual: grid nx * ny too large");
+    const size_t half = size_t(halfW * halfH), nb = size_t(nb64);
     if (!requirePlane(ha, half, who) || !requirePlane(hb, half, who)) return ev::undefined();
     if (!requireFloat32(mv, who) || !requireFloat32(d, who)) return ev::undefined();
     if (mv.byteLength < nb * 8 || d.byteLength < nb * 4)

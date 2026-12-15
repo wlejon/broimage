@@ -2,6 +2,7 @@
 
 #include "basisu_transcoder.h"
 
+#include <limits>
 #include <mutex>
 
 namespace broimage {
@@ -39,8 +40,8 @@ Ktx2Image transcode_ktx2(const uint8_t* data, std::size_t size, Ktx2Format targe
     ensureTranscoderInit();
 
     Ktx2Image out;
-    if (!data || size == 0) {
-        out.error = "ktx2: empty buffer";
+    if (!data || size == 0 || size > std::numeric_limits<uint32_t>::max()) {
+        out.error = "ktx2: empty or oversized buffer";
         return out;
     }
 
@@ -70,6 +71,14 @@ Ktx2Image transcode_ktx2(const uint8_t* data, std::size_t size, Ktx2Format targe
 
     const basist::transcoder_texture_format basisFormat = basisFormatOf(format);
     const uint32_t levelCount = transcoder.get_levels() ? transcoder.get_levels() : 1;
+    constexpr uint32_t kMaxKtx2Levels = 32;
+    constexpr uint32_t kMaxKtx2Side = 16384;
+    constexpr uint64_t kMaxKtx2Bytes = 256ull * 1024ull * 1024ull;
+    if (levelCount > kMaxKtx2Levels) {
+        out.error = "ktx2: too many mip levels";
+        return out;
+    }
+    uint64_t totalBytes = 0;
 
     for (uint32_t level = 0; level < levelCount; ++level) {
         basist::ktx2_image_level_info info;
@@ -78,21 +87,37 @@ Ktx2Image transcode_ktx2(const uint8_t* data, std::size_t size, Ktx2Format targe
             out.mips.clear();
             return out;
         }
+        if (info.m_orig_width == 0 || info.m_orig_height == 0 ||
+            info.m_orig_width > kMaxKtx2Side || info.m_orig_height > kMaxKtx2Side) {
+            out.error = "ktx2: level dimensions exceed limit";
+            out.mips.clear();
+            return out;
+        }
 
         Ktx2Level mip;
         mip.width = static_cast<int>(info.m_orig_width);
         mip.height = static_cast<int>(info.m_orig_height);
 
-        uint32_t unitCount;  // pixels for RGBA32, 4x4 blocks for BC
+        uint64_t unitCount64 = 0;
+        uint64_t levelBytes = 0;
         if (format == Ktx2Format::RGBA8) {
-            unitCount = info.m_orig_width * info.m_orig_height;
-            mip.data.resize(static_cast<size_t>(unitCount) * 4);
+            unitCount64 = uint64_t(info.m_orig_width) * uint64_t(info.m_orig_height);
+            levelBytes = unitCount64 * 4ull;
         } else {
-            const uint32_t bw = (info.m_orig_width + 3) / 4;
-            const uint32_t bh = (info.m_orig_height + 3) / 4;
-            unitCount = bw * bh;
-            mip.data.resize(static_cast<size_t>(unitCount) * blockBytesOf(format));
+            const uint64_t bw = (uint64_t(info.m_orig_width) + 3ull) / 4ull;
+            const uint64_t bh = (uint64_t(info.m_orig_height) + 3ull) / 4ull;
+            unitCount64 = bw * bh;
+            levelBytes = unitCount64 * uint64_t(blockBytesOf(format));
         }
+        if (unitCount64 > std::numeric_limits<uint32_t>::max() ||
+            levelBytes > kMaxKtx2Bytes || totalBytes > kMaxKtx2Bytes - levelBytes) {
+            out.error = "ktx2: transcoded image exceeds size limit";
+            out.mips.clear();
+            return out;
+        }
+        totalBytes += levelBytes;
+        const uint32_t unitCount = static_cast<uint32_t>(unitCount64);
+        mip.data.resize(static_cast<size_t>(levelBytes));
 
         if (!transcoder.transcode_image_level(level, /*layer=*/0, /*face=*/0,
                                               mip.data.data(), unitCount, basisFormat)) {

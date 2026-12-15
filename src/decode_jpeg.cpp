@@ -111,6 +111,15 @@ bool jpeg_decode(const uint8_t* data, std::size_t size, int scale, Image& out, s
     cinfo.scale_denom = 8;
     jpeg_start_decompress(&cinfo);
 
+    constexpr uint64_t kMaxJpegSide = 65536u;
+    constexpr uint64_t kMaxJpegPixels = uint64_t(1) << 28;
+    if (cinfo.output_width == 0 || cinfo.output_height == 0 ||
+        cinfo.output_width > kMaxJpegSide || cinfo.output_height > kMaxJpegSide ||
+        uint64_t(cinfo.output_width) * uint64_t(cinfo.output_height) > kMaxJpegPixels) {
+        jpeg_destroy_decompress(&cinfo);
+        if (why) *why = "JPEG: image dimensions exceed limit";
+        return false;
+    }
     const int w = int(cinfo.output_width), h = int(cinfo.output_height);
     const std::size_t stride = std::size_t(w) * 4;
     out.pixels.resize(stride * std::size_t(h));

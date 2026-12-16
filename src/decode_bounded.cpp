@@ -126,6 +126,8 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
             fail(error, why.c_str(), out);
             return false;
         }
+        if (img.width <= 0 || img.height <= 0 || !within(uint64_t(img.width), uint64_t(img.height), 1))
+            return false;
         out.width = img.width;
         out.height = img.height;
         out.frames.resize(1);

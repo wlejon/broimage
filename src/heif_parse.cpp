@@ -133,6 +133,10 @@ bool parse_iloc(const Box& b, HeifFile& out) {
     auto valid = [](int s) { return s == 0 || s == 4 || s == 8; };
     if (!valid(offset_size) || !valid(length_size) || !valid(base_offset_size) || !valid(index_size)) return false;
     const uint32_t count = version < 2 ? r.u16() : r.u32();
+    constexpr uint32_t kMaxIlocItems = 65536u;
+    constexpr uint64_t kMaxTotalExtents = 131072u;
+    if (count > kMaxIlocItems) return false;
+    uint64_t total_extents = 0;
     for (uint32_t i = 0; i < count && r.ok; ++i) {
         const uint32_t id = version < 2 ? r.u16() : r.u32();
         HeifItem* it = nullptr;
@@ -145,6 +149,11 @@ bool parse_iloc(const Box& b, HeifFile& out) {
         it->data_reference_index = r.u16();
         it->base_offset = r.un(base_offset_size);
         const uint16_t extents = r.u16();
+        // Zero-sized offset+length cannot distinguish multiple extents and would
+        // amplify a few bytes into megabytes of empty extent records.
+        if (extents > 1 && offset_size == 0 && length_size == 0) return false;
+        total_extents += extents;
+        if (total_extents > kMaxTotalExtents) return false;
         it->extents.clear();
         for (uint16_t e = 0; e < extents && r.ok; ++e) {
             if (index_size) r.un(index_size);

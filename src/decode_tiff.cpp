@@ -88,6 +88,9 @@ template <class S>
 bool decode_samples(const uint8_t* data, std::size_t size, const TiffLayout& l, std::vector<S>& samples,
                     std::string* why) {
     const Grid g = grid_of(l);
+    constexpr uint64_t kMaxRowSamples = 16u * 1024u * 1024u;
+    if (uint64_t(l.chunk_w) * g.cs > kMaxRowSamples)
+        return fail(why, "a TIFF row exceeds the sample limit");
     const std::size_t W = l.width, spp = l.samples;
     samples.assign(W * l.height * spp, S(0));
     std::vector<uint8_t> raw, scratch;
@@ -165,6 +168,9 @@ bool decode_samples(const uint8_t* data, std::size_t size, const TiffLayout& l, 
 bool decode_samples_f32(const uint8_t* data, std::size_t size, const TiffLayout& l, std::vector<float>& samples,
                         std::string* why) {
     const Grid g = grid_of(l);
+    constexpr uint64_t kMaxRowSamples = 16u * 1024u * 1024u;
+    if (uint64_t(l.chunk_w) * g.cs > kMaxRowSamples)
+        return fail(why, "a TIFF row exceeds the sample limit");
     const std::size_t W = l.width, spp = l.samples;
     samples.assign(W * l.height * spp, 0.0f);
     std::vector<uint8_t> raw, scratch;
@@ -185,6 +191,9 @@ bool decode_samples_f32(const uint8_t* data, std::size_t size, const TiffLayout&
                 const uint8_t* src = data + std::size_t(off);
 
                 const uint32_t rows = stored_rows(l, cy);
+                constexpr uint64_t kMaxChunkBytes = 64u * 1024u * 1024u;
+                if (rows > 0 && g.row_bytes > kMaxChunkBytes / rows)
+                    return fail(why, "a TIFF chunk exceeds the size limit");
                 const std::size_t expected = std::size_t(g.row_bytes * rows);
                 raw.resize(expected);
                 if (!tiff_decompress_chunk(l.compression, l.fill_order, src, std::size_t(cnt), raw.data(), expected))

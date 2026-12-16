@@ -346,6 +346,10 @@ bool decode_raster_window(const TiffReader& r, RasterF32& out, const RasterWindo
     const uint32_t down = uint32_t(ceil_div(l.height, l.chunk_h));
     const uint32_t planes = l.planar == 2 ? l.samples : 1;
     const uint32_t cs = l.planar == 2 ? 1 : l.samples;
+    constexpr uint64_t kMaxChunkBytes = 64u * 1024u * 1024u;
+    constexpr uint64_t kMaxRowSamples = 16u * 1024u * 1024u;
+    if (uint64_t(l.chunk_w) * cs > kMaxRowSamples)
+        return fail(why, "a TIFF row exceeds the sample limit");
     const uint64_t row_bytes = ceil_div(uint64_t(l.chunk_w) * cs * l.bits, 8);
 
     const uint32_t cx0 = wx / l.chunk_w;
@@ -368,6 +372,8 @@ bool decode_raster_window(const TiffReader& r, RasterF32& out, const RasterWindo
     for (uint32_t p = 0; p < planes; ++p) {
         for (uint32_t cy = cy0; cy <= cy1; ++cy) {
             const uint32_t rows = l.tiled ? l.chunk_h : std::min<uint32_t>(l.chunk_h, l.height - cy * l.chunk_h);
+            if (rows > 0 && row_bytes > kMaxChunkBytes / rows)
+                return fail(why, "a TIFF chunk exceeds the size limit");
             const std::size_t expected = std::size_t(row_bytes * rows);
             for (uint32_t cx = cx0; cx <= cx1; ++cx) {
                 const uint64_t idx = (uint64_t(p) * down + cy) * across + cx;
@@ -378,6 +384,8 @@ bool decode_raster_window(const TiffReader& r, RasterF32& out, const RasterWindo
                     return fail(why, "TIFF chunk byte count could not be read");
                 if (off > r.size() || cnt > r.size() - off)
                     return fail(why, "a TIFF chunk lies outside the file");
+                if (cnt > kMaxChunkBytes)
+                    return fail(why, "a TIFF compressed chunk exceeds the size limit");
                 if (l.compression != detail::kTiffNone && expected > cnt * kMaxExpansion)
                     return fail(why, "the TIFF chunk claims far more pixels than its data could hold");
 

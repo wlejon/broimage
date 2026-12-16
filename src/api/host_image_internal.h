@@ -332,7 +332,8 @@ inline Value hostArrayOf(size_t count, const std::function<Value(size_t)>& make)
 
 // Path resolution for the file entry points (api.h setPathResolver), then the
 // host's access gate (embed/embed_access.h; api.h, "Access"), asked with the
-// resolved path absolute and lexically normal. Every string path a binding
+// resolved path canonical (links resolved, so a link cannot name a refused
+// path by another one). Every string path a binding
 // hands to a decoder goes through readPath first, and to an encoder through
 // writePath. A refusal is thrown (an Error, code EACCES, the path) and never
 // returns, so nothing is opened.

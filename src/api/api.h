@@ -28,7 +28,7 @@ void setPathResolver(std::function<std::string(const std::string&)> resolver);
 // Which files a program may touch is the host's decision, not broimage's:
 // every entry point handed a path (rather than bytes) asks the host's one
 // access gate, bronze::embed::checkAccess (embed/embed_access.h), with the
-// path resolved (setPathResolver), absolute and lexically normal (UTF-8), on
+// path resolved (setPathResolver) and canonical, links resolved (UTF-8), on
 // the JS thread that made the call, before the file is opened. Bytes need no
 // asking. With no gate installed every path is allowed and nothing changes.
 //
@@ -40,7 +40,7 @@ void setPathResolver(std::function<std::string(const std::string&)> resolver);
 //
 // A refusal is bronze::embed::newAccessError, thrown: an Error whose `message`
 // is the gate's sentence (named PermissionRevoked for a grant taken back),
-// `code` is "EACCES" and `path` the absolute path asked about. Nothing is read
+// `code` is "EACCES" and `path` the canonical path asked about. Nothing is read
 // or written.
 
 } // namespace broimage::api

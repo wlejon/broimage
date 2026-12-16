@@ -34,9 +34,10 @@ std::string utf8(const fs::path& p) {
     return std::string(u.begin(), u.end());
 }
 
-// The path as the gate is handed it.
+// The path as the gate is handed it: canonical, links resolved (on macOS the
+// temp directory under /var is /private/var).
 std::string gatePath(const fs::path& p) {
-    return utf8(fs::absolute(p).lexically_normal());
+    return utf8(fs::weakly_canonical(fs::absolute(p)));
 }
 
 std::string jsStr(const fs::path& p) {

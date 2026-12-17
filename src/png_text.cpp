@@ -56,14 +56,24 @@ bool valid_keyword(const std::string& k) {
     return true;
 }
 
-bool inflate_zlib(const uint8_t* p, std::size_t n, std::string& out) {
-    if (n == 0 || n > static_cast<std::size_t>(INT32_MAX)) return false;
-    std::string buf(static_cast<std::size_t>(kMaxInflatedText), '\0');
-    const int len = stbi_zlib_decode_buffer(buf.data(), kMaxInflatedText,
+// Compressed text chunks inflate into one scratch buffer for the whole file,
+// and all of them together into at most kMaxInflatedText: each chunk's text is
+// copied out at its own size, so a file of many small zTXt chunks neither
+// keeps a 16 MiB buffer per chunk nor zero-fills one per chunk.
+struct InflateBudget {
+    std::string scratch;
+    std::size_t remaining = static_cast<std::size_t>(kMaxInflatedText);
+};
+
+bool inflate_zlib(const uint8_t* p, std::size_t n, std::string& out, InflateBudget& budget) {
+    if (n == 0 || n > static_cast<std::size_t>(INT32_MAX) || budget.remaining == 0) return false;
+    if (budget.scratch.empty()) budget.scratch.resize(static_cast<std::size_t>(kMaxInflatedText));
+    const int cap = static_cast<int>(budget.remaining);
+    const int len = stbi_zlib_decode_buffer(budget.scratch.data(), cap,
                                             reinterpret_cast<const char*>(p), static_cast<int>(n));
-    if (len < 0 || len > kMaxInflatedText) return false;
-    buf.resize(static_cast<std::size_t>(len));
-    out = std::move(buf);
+    if (len < 0 || len > cap) return false;
+    out.assign(budget.scratch.data(), static_cast<std::size_t>(len));
+    budget.remaining -= static_cast<std::size_t>(len);
     return true;
 }
 
@@ -77,7 +87,8 @@ std::size_t split_keyword(const uint8_t* body, std::size_t n, std::string& keywo
     return klen + 1;
 }
 
-bool parse_text(const char* type, const uint8_t* body, std::size_t n, PngTextEntry& e) {
+bool parse_text(const char* type, const uint8_t* body, std::size_t n, PngTextEntry& e,
+                InflateBudget& budget) {
     std::size_t at = split_keyword(body, n, e.keyword);
     if (at == 0) return false;
     if (std::memcmp(type, "tEXt", 4) == 0) {
@@ -86,7 +97,7 @@ bool parse_text(const char* type, const uint8_t* body, std::size_t n, PngTextEnt
     }
     if (std::memcmp(type, "zTXt", 4) == 0) {
         if (at >= n || body[at] != 0) return false; // compression method 0 = zlib
-        return inflate_zlib(body + at + 1, n - at - 1, e.text);
+        return inflate_zlib(body + at + 1, n - at - 1, e.text, budget);
     }
     // iTXt: compression flag, method, language tag\0, translated keyword\0, text.
     if (at + 2 > n) return false;
@@ -103,7 +114,7 @@ bool parse_text(const char* type, const uint8_t* body, std::size_t n, PngTextEnt
         return true;
     }
     if (flag != 1 || method != 0) return false;
-    return inflate_zlib(body + at, n - at, e.text);
+    return inflate_zlib(body + at, n - at, e.text, budget);
 }
 
 void append_chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_t>& body) {
@@ -132,6 +143,7 @@ bool read_png_info(const uint8_t* data, std::size_t size, PngInfo& out, std::str
     if (out.width <= 0 || out.height <= 0) return fail("PNG has an invalid size");
 
     std::size_t pos = 8 + 25;
+    InflateBudget budget;
     while (pos + 12 <= size) {
         uint32_t len = be32(data + pos);
         if (len > size - pos - 12) break; // truncated
@@ -142,7 +154,7 @@ bool read_png_info(const uint8_t* data, std::size_t size, PngInfo& out, std::str
                        std::memcmp(type, "iTXt", 4) == 0;
         if (is_text && crc32(data + pos + 4, len + 4) == be32(body + len)) {
             PngTextEntry e;
-            if (parse_text(type, body, len, e)) out.text.push_back(std::move(e));
+            if (parse_text(type, body, len, e, budget)) out.text.push_back(std::move(e));
         }
         pos += 12 + static_cast<std::size_t>(len);
     }

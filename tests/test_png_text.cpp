@@ -160,6 +160,23 @@ int main() {
         CHECK(info.text.size() == 1);
     }
 
+    // ---- many compressed chunks keep only their own text -------------------
+    // 512 tiny zTXt chunks: each entry holds its few bytes, not a 16 MiB
+    // inflate buffer (512 of those would be 8 GiB).
+    {
+        const std::size_t after_ihdr = 8 + 25;
+        std::vector<uint8_t> f(plain.begin(), plain.begin() + after_ihdr);
+        const std::vector<uint8_t> z = chunk("zTXt", concat(bytes(std::string("K\0\0", 3)), zlib_stored("tiny")));
+        for (int i = 0; i < 512; ++i) f = concat(f, z);
+        f = concat(f, std::vector<uint8_t>(plain.begin() + after_ihdr, plain.end()));
+        CHECK(broimage::read_png_info(f.data(), f.size(), info, &err));
+        CHECK(info.text.size() == 512);
+        std::size_t held = 0;
+        for (const auto& e : info.text) held += e.text.capacity();
+        CHECK(held < 1024 * 1024);
+        CHECK(!info.text.empty() && info.text.back().text == "tiny");
+    }
+
     // ---- not a PNG ------------------------------------------------------
     const uint8_t junk[40] = {'G', 'I', 'F', '8', '9', 'a'};
     CHECK(!broimage::read_png_info(junk, sizeof(junk), info, &err) && !err.empty());

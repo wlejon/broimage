@@ -114,9 +114,11 @@ bool tiff_packbits(const uint8_t* src, std::size_t n, uint8_t* dst, std::size_t 
 }
 
 bool tiff_inflate(const uint8_t* src, std::size_t n, uint8_t* dst, std::size_t expected) {
-    constexpr std::size_t kMaxChunkBytes = 64u * 1024u * 1024u;
+    // `expected` is the chunk's size, which the caller has already held to its
+    // limit (decode_tiff's max_chunk_bytes, decode_geotiff's): only stb's int
+    // range is checked here.
     constexpr std::size_t kIntMax = std::size_t(std::numeric_limits<int>::max());
-    if (n > kIntMax || expected > kMaxChunkBytes) return false;
+    if (n > kIntMax || expected > kIntMax) return false;
     // stb's buffer variant fails rather than writing past `olen`; a stream
     // that inflates slightly past the chunk is decoded into a bounded scratch
     // buffer so excess padding is tolerated without allowing decompression bombs.
@@ -124,7 +126,7 @@ bool tiff_inflate(const uint8_t* src, std::size_t n, uint8_t* dst, std::size_t e
                                             reinterpret_cast<const char*>(src), int(n));
     if (got >= 0) return std::size_t(got) == expected;
     const std::size_t slack = expected + std::min<std::size_t>(expected, 64u * 1024u) + 64u;
-    if (slack > kMaxChunkBytes) return false;
+    if (slack > kIntMax) return false;
     std::vector<uint8_t> scratch(slack);
     const int len = stbi_zlib_decode_buffer(reinterpret_cast<char*>(scratch.data()), int(scratch.size()),
                                             reinterpret_cast<const char*>(src), int(n));

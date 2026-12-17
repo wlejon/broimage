@@ -430,6 +430,28 @@ void test_hostile() {
 
 } // namespace
 
+// One strip bigger than 64 MiB decodes: the chunk may be as large as the
+// image's own rows (a 6000x4000 RGB8 file with one strip is 72 MB of it).
+static void test_large_single_strip() {
+    Spec s;
+    s.w = 8200;
+    s.h = 8200;  // gray8: 67.2 MB in one strip
+    s.compression = 8;
+    std::vector<uint32_t> v(std::size_t(s.w) * s.h);
+    for (std::size_t i = 0; i < v.size(); ++i) v[i] = uint32_t((i * 7) & 0xFF);
+    const std::vector<uint8_t> tiff = tiffw::make(s, v);
+    v.clear();
+    v.shrink_to_fit();
+    broimage::Image img;
+    std::string err;
+    CHECK(broimage::decode_memory(tiff.data(), tiff.size(), img, &err));
+    CHECK(img.width == int(s.w) && img.height == int(s.h));
+    if (img.width == int(s.w) && !img.pixels.empty()) {
+        const std::size_t last = std::size_t(s.w) * s.h - 1;
+        CHECK(img.pixels[0] == 0 && img.pixels[last * 4] == uint8_t((last * 7) & 0xFF));
+    }
+}
+
 int main() {
     test_uncompressed_both_orders();
     test_lzw();
@@ -442,6 +464,7 @@ int main() {
     test_jpeg();
     test_orientation_probe_pages();
     test_hostile();
+    test_large_single_strip();
     if (g_failed) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failed);
         return 1;

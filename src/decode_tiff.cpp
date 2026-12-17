@@ -84,6 +84,17 @@ bool read_array64(const TiffReader& r, const TiffEntry* e, std::size_t n, std::v
     return true;
 }
 
+// The most one chunk may decompress to: 64 MiB, or the image's own stored
+// rows when those are more. The image's samples are allocated whole before any
+// chunk is read (and bounded by kMaxPixels), so a chunk no bigger than them
+// adds no amplification; a fixed 64 MiB refused ordinary single-strip files
+// (6000x4000 RGB8 with RowsPerStrip = 4000 is 72 MB in one strip).
+uint64_t max_chunk_bytes(const TiffLayout& l, const Grid& g) {
+    constexpr uint64_t kFloor = 64u * 1024u * 1024u;
+    const uint64_t image_rows = g.row_bytes * uint64_t(l.height);
+    return image_rows > kFloor ? image_rows : kFloor;
+}
+
 template <class S>
 bool decode_samples(const uint8_t* data, std::size_t size, const TiffLayout& l, std::vector<S>& samples,
                     std::string* why) {
@@ -128,8 +139,7 @@ bool decode_samples(const uint8_t* data, std::size_t size, const TiffLayout& l, 
                 }
 
                 const uint32_t rows = stored_rows(l, cy);
-                constexpr uint64_t kMaxChunkBytes = 64u * 1024u * 1024u;
-                if (rows > 0 && g.row_bytes > kMaxChunkBytes / rows)
+                if (rows > 0 && g.row_bytes > max_chunk_bytes(l, g) / rows)
                     return fail(why, "a TIFF chunk exceeds the size limit");
                 const std::size_t expected = std::size_t(g.row_bytes * rows);
                 raw.resize(expected);
@@ -191,8 +201,7 @@ bool decode_samples_f32(const uint8_t* data, std::size_t size, const TiffLayout&
                 const uint8_t* src = data + std::size_t(off);
 
                 const uint32_t rows = stored_rows(l, cy);
-                constexpr uint64_t kMaxChunkBytes = 64u * 1024u * 1024u;
-                if (rows > 0 && g.row_bytes > kMaxChunkBytes / rows)
+                if (rows > 0 && g.row_bytes > max_chunk_bytes(l, g) / rows)
                     return fail(why, "a TIFF chunk exceeds the size limit");
                 const std::size_t expected = std::size_t(g.row_bytes * rows);
                 raw.resize(expected);

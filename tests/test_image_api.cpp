@@ -262,7 +262,7 @@ int main() {
 
     // PNG textual metadata round-trip (tEXt / iTXt, memory + file)
     {
-        const std::string pngPath = (std::filesystem::temp_directory_path() / "broimage_comfy_meta.png").string();
+        const std::string pngPath = (std::filesystem::temp_directory_path() / "broimage_comfy_meta.png").generic_string();
         std::string script =
             "(function() {"
             "  var px = new Uint8Array([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,255,255]);"

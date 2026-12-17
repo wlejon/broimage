@@ -1,6 +1,7 @@
 #include "host_image_internal.h"
 
 #include <broimage/encode.h>
+#include <broimage/png_text.h>
 #if defined(BROIMAGE_HAS_KTX2)
 #include <broimage/ktx2.h>
 #endif
@@ -8,6 +9,7 @@
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <span>
 #include <string>
 #include <vector>
@@ -87,14 +89,71 @@ Value transcodeKtx2Value(Value, std::span<const Value> args) {
 #endif
 }
 
+bool parsePngTextEntries(Value textVal, const char* who, std::vector<broimage::PngTextEntry>& out) {
+    if (ev::isUndefined(textVal) || ev::isNull(textVal)) return true;
+    if (!ev::isObject(textVal)) {
+        ev::throwTypeError(std::string(who) + ": text must be an object or array of {keyword, text}");
+        return false;
+    }
+    ev::Persistent tv(textVal);
+    if (ev::isArray(tv.get())) {
+        Value lenV = ev::getProperty(tv.get(), "length");
+        const uint32_t n = ev::isNumber(lenV) ? static_cast<uint32_t>(ev::toDouble(lenV)) : 0u;
+        out.reserve(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            Value item = ev::getProperty(tv.get(), std::to_string(i));
+            if (!ev::isObject(item)) {
+                ev::throwTypeError(std::string(who) + ": text array entries must be {keyword, text} objects");
+                return false;
+            }
+            ev::Persistent ip(item);
+            Value kw = ev::getProperty(ip.get(), "keyword");
+            Value tx = ev::getProperty(ip.get(), "text");
+            if (!ev::isString(kw)) {
+                ev::throwTypeError(std::string(who) + ": text entry keyword must be a string");
+                return false;
+            }
+            out.push_back({ev::toUtf8(kw), ev::isUndefined(tx) || ev::isNull(tx) ? std::string() : ev::toUtf8(tx)});
+        }
+        return true;
+    }
+    ev::GlobalValue g = ev::globalValue("Object");
+    if (!g.found || !ev::isObject(g.value)) {
+        ev::throwError(std::string(who) + ": Object is missing from this realm");
+        return false;
+    }
+    ev::Persistent objCtor(g.value);
+    ev::Persistent keysFn(ev::getProperty(objCtor.get(), "keys"));
+    const Value callArgs[1] = {tv.get()};
+    ev::CallResult r = ev::call(keysFn.get(), objCtor.get(), std::span<const Value>(callArgs, 1));
+    if (r.thrown) {
+        ev::throwValue(r.value);
+        return false;
+    }
+    ev::Persistent keysArr(r.value);
+    Value lenV = ev::getProperty(keysArr.get(), "length");
+    const uint32_t n = ev::isNumber(lenV) ? static_cast<uint32_t>(ev::toDouble(lenV)) : 0u;
+    out.reserve(n);
+    for (uint32_t i = 0; i < n; ++i) {
+        Value kv = ev::getProperty(keysArr.get(), std::to_string(i));
+        std::string key = ev::toUtf8(kv);
+        Value vv = ev::getProperty(tv.get(), key);
+        if (ev::isUndefined(vv) || ev::isNull(vv)) continue;
+        out.push_back({std::move(key), ev::toUtf8(vv)});
+    }
+    return true;
+}
+
 // The shared argument shape of the four encoders: pixels, w, h, channels and
-// one optional trailing integer (PNG row stride, JPEG quality), starting at
+// one optional trailing integer (PNG row stride, JPEG quality) — or for PNG
+// encoders, an options object `{ strideBytes?, text? }`, starting at
 // a[first]. The pixel view is checked against what the encoder will read —
 // h rows of the stride (or w*channels) bytes — and left unresolved; the
 // caller resolves it after its last allocating call.
 struct EncodeArgs {
     TypedArrayView px;
     int32_t w = 0, h = 0, c = 0, extra = 0;
+    std::vector<broimage::PngTextEntry> pngText;
 };
 
 bool readEncodeArgs(std::span<const Value> a, size_t first, const char* who, bool extraIsStride,
@@ -114,42 +173,118 @@ bool readEncodeArgs(std::span<const Value> a, size_t first, const char* who, boo
     }
     out->extra = extraDefault;
     if (a.size() > first + 4 && !ev::isUndefined(a[first + 4])) {
-        if (!ev::isNumber(a[first + 4])) {
-            ev::throwTypeError(std::string(who) + (extraIsStride ? ": strideBytes" : ": quality") +
-                               " must be a number");
-            return false;
+        if (extraIsStride && ev::isObject(a[first + 4]) && !ev::isNull(a[first + 4])) {
+            ev::Persistent optsP(a[first + 4]);
+            Value strideV = ev::getProperty(optsP.get(), "strideBytes");
+            if (!ev::isUndefined(strideV)) {
+                if (!ev::isNumber(strideV)) {
+                    ev::throwTypeError(std::string(who) + ": strideBytes must be a number");
+                    return false;
+                }
+                const double d = std::trunc(ev::toDouble(strideV));
+                if (!(d >= 0 && d <= static_cast<double>(INT32_MAX))) {
+                    ev::throwRangeError(std::string(who) + ": strideBytes is out of range");
+                    return false;
+                }
+                out->extra = static_cast<int32_t>(d);
+            }
+            Value textV = ev::getProperty(optsP.get(), "text");
+            if (!parsePngTextEntries(textV, who, out->pngText)) return false;
+        } else {
+            if (!ev::isNumber(a[first + 4])) {
+                ev::throwTypeError(std::string(who) + (extraIsStride ? ": strideBytes" : ": quality") +
+                                   " must be a number");
+                return false;
+            }
+            const double d = std::trunc(ev::toDouble(a[first + 4]));
+            if (!(d >= 0 && d <= static_cast<double>(INT32_MAX))) {
+                ev::throwRangeError(std::string(who) + (extraIsStride ? ": strideBytes" : ": quality") +
+                                    " is out of range");
+                return false;
+            }
+            out->extra = static_cast<int32_t>(d);
         }
-        const double d = std::trunc(ev::toDouble(a[first + 4]));
-        if (!(d >= 0 && d <= static_cast<double>(INT32_MAX))) {
-            ev::throwRangeError(std::string(who) + (extraIsStride ? ": strideBytes" : ": quality") +
-                                " is out of range");
-            return false;
-        }
-        out->extra = static_cast<int32_t>(d);
     }
     return requireImage(out->px, out->w, out->h, out->c, extraIsStride ? out->extra : 0, 1, who);
 }
 
 Value encodePngFileValue(Value, std::span<const Value> a) {
-    if (a.size() < 5) return ev::throwTypeError("encodePngFile(path, pixels, w, h, channels, strideBytes?)");
+    if (a.size() < 5) return ev::throwTypeError("encodePngFile(path, pixels, w, h, channels, strideBytesOrOpts?)");
     if (!ev::isString(a[0])) return ev::throwTypeError("encodePngFile: path must be a string");
     EncodeArgs e;
     if (!readEncodeArgs(a, 1, "encodePngFile", true, 0, &e)) return ev::undefined();
     std::string path = writePath(ev::toUtf8(a[0]));
     if (!resolveViews({&e.px})) return ev::undefined();
-    if (!broimage::encode_png_file(path, e.px.data, e.w, e.h, e.c, e.extra))
+    if (e.pngText.empty()) {
+        if (!broimage::encode_png_file(path, e.px.data, e.w, e.h, e.c, e.extra))
+            return ev::throwError("encodePngFile: could not write " + path);
+        return ev::fromBool(true);
+    }
+    std::vector<uint8_t> bytes;
+    if (!broimage::encode_png_memory_with_text(bytes, e.px.data, e.w, e.h, e.c, e.pngText, e.extra)) {
+        return ev::throwError("encodePngFile: could not encode PNG with text chunks");
+    }
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs || !ofs.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
         return ev::throwError("encodePngFile: could not write " + path);
+    }
     return ev::fromBool(true);
 }
 
 Value encodePngValue(Value, std::span<const Value> a) {
-    if (a.size() < 4) return ev::throwTypeError("encodePng(pixels, w, h, channels, strideBytes?)");
+    if (a.size() < 4) return ev::throwTypeError("encodePng(pixels, w, h, channels, strideBytesOrOpts?)");
     EncodeArgs e;
     if (!readEncodeArgs(a, 0, "encodePng", true, 0, &e)) return ev::undefined();
     if (!resolveViews({&e.px})) return ev::undefined();
     std::vector<uint8_t> out;
-    if (!broimage::encode_png_memory(out, e.px.data, e.w, e.h, e.c, e.extra)) return ev::null();
+    const bool ok = e.pngText.empty()
+        ? broimage::encode_png_memory(out, e.px.data, e.w, e.h, e.c, e.extra)
+        : broimage::encode_png_memory_with_text(out, e.px.data, e.w, e.h, e.c, e.pngText, e.extra);
+    if (!ok) return ev::null();
     return typedArrayFrom(ev::elements::Uint8, out.data(), out.size(), static_cast<uint32_t>(out.size()));
+}
+
+Value readPngInfoValue(Value, std::span<const Value> a) {
+    if (a.empty()) return ev::throwTypeError("readPngInfo(pathOrBytes)");
+    std::vector<uint8_t> fileBuf;
+    std::span<const uint8_t> pngBytes;
+    if (ev::isString(a[0])) {
+        std::string path = readPath(ev::toUtf8(a[0]));
+        std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+        if (!ifs) return ev::null();
+        const auto sz = ifs.tellg();
+        if (sz <= 0) return ev::null();
+        fileBuf.resize(static_cast<size_t>(sz));
+        ifs.seekg(0, std::ios::beg);
+        if (!ifs.read(reinterpret_cast<char*>(fileBuf.data()), sz)) return ev::null();
+        pngBytes = fileBuf;
+    } else if (!bytesOf(a[0], pngBytes)) {
+        return ev::throwTypeError("readPngInfo: expected path string or bytes");
+    }
+    broimage::PngInfo info;
+    std::string err;
+    if (!broimage::read_png_info(pngBytes.data(), pngBytes.size(), info, &err)) {
+        return ev::null();
+    }
+    ObjectBuilder textMap;
+    for (const auto& entry : info.text) {
+        textMap.set(entry.keyword, ev::fromUtf8(entry.text));
+    }
+    ev::Persistent textObj(textMap.get());
+    ev::Persistent entriesArr(hostArrayOf(info.text.size(), [&](size_t i) -> Value {
+        ObjectBuilder item;
+        item.set("keyword", ev::fromUtf8(info.text[i].keyword));
+        item.set("text", ev::fromUtf8(info.text[i].text));
+        return item.get();
+    }));
+    ObjectBuilder out;
+    out.set("width", ev::fromDouble(info.width));
+    out.set("height", ev::fromDouble(info.height));
+    out.set("bitDepth", ev::fromDouble(info.bit_depth));
+    out.set("colorType", ev::fromDouble(info.color_type));
+    out.set("text", textObj.get());
+    out.set("entries", entriesArr.get());
+    return out.get();
 }
 
 Value encodeJpegFileValue(Value, std::span<const Value> a) {
@@ -179,6 +314,7 @@ Value encodeJpegValue(Value, std::span<const Value> a) {
 void installCodecsOnto(Value imageObj) {
     ObjectBuilder b(imageObj);
     b.def("transcodeKTX2", 2, transcodeKtx2Value);
+    b.def("readPngInfo", 1, readPngInfoValue);
     b.def("encodePngFile", 5, encodePngFileValue);
     b.def("encodePng", 4, encodePngValue);
     b.def("encodeJpegFile", 5, encodeJpegFileValue);

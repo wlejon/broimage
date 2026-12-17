@@ -260,6 +260,31 @@ int main() {
         std::cout << "  eval: readGeoTiffInfo + decodeGeoTiff + decodeF32 [PASS]" << std::endl;
     }
 
+    // PNG textual metadata round-trip (tEXt / iTXt, memory + file)
+    {
+        const std::string pngPath = (std::filesystem::temp_directory_path() / "broimage_comfy_meta.png").string();
+        std::string script =
+            "(function() {"
+            "  var px = new Uint8Array([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,255,255]);"
+            "  var wf = JSON.stringify({ nodes: [{ id: 1, type: 'KSampler', title: 'S\\u00e4mpler \\u2014 \\u6771\\u4eac' }] });"
+            "  var bytes = bro.image.encodePng(px, 2, 2, 4, { text: { workflow: wf, Software: 'bro-studio' } });"
+            "  var info = bro.image.readPngInfo(bytes);"
+            "  var ok1 = info && info.width === 2 && info.height === 2 && info.bitDepth === 8 && info.colorType === 6 &&"
+            "            info.text.workflow === wf && info.text.Software === 'bro-studio' && info.entries.length === 2;"
+            "  bro.image.encodePngFile('" + pngPath + "', px, 2, 2, 4, {"
+            "    text: [{ keyword: 'prompt', text: '{\"3\":{\"seed\":42}}' }, { keyword: 'workflow', text: wf }]"
+            "  });"
+            "  var finfo = bro.image.readPngInfo('" + pngPath + "');"
+            "  var ok2 = finfo && finfo.text.prompt === '{\"3\":{\"seed\":42}}' && finfo.text.workflow === wf;"
+            "  var bad = bro.image.readPngInfo(new Uint8Array([1, 2, 3, 4]));"
+            "  return !!(ok1 && ok2 && bad === null);"
+            "})()";
+        auto res = evalScript(script.c_str());
+        std::filesystem::remove(pngPath);
+        CHECK(!res.thrown && ev::isBool(res.value) && ev::toBool(res.value));
+        std::cout << "  eval: encodePng / encodePngFile text chunks + readPngInfo [PASS]" << std::endl;
+    }
+
     broimageTestTypedKernels();
     broimageTestOpsSurface();
     broimageTestPathResolver();

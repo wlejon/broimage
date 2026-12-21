@@ -47,7 +47,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 | Path | Contents |
 |---|---|
-| `include/broimage/` | Public headers (`decode.h`, `encode.h`, `codec.h`, `exif.h`, `heif.h`, `geotiff.h`, `ktx2.h`, `png_text.h`, `geometric.h`, `color.h`, `alpha.h`, `align.h`, `sharpness.h`, `compare.h`, `motion.h`, `normalize.h`, `preproc.h`, `preproc_jit.h`, `presets.h`, `kernels.h`, `kernel_filter.h`, `tiling.h`, `tensor_adapter.h`, `api.h`) |
+| `include/broimage/` | Public headers (`buffer.h`, `version.h`, `decode.h`, `encode.h`, `codec.h`, `exif.h`, `heif.h`, `geotiff.h`, `ktx2.h`, `png_text.h`, `geometric.h`, `color.h`, `alpha.h`, `align.h`, `sharpness.h`, `compare.h`, `motion.h`, `normalize.h`, `preproc.h`, `preproc_jit.h`, `presets.h`, `kernels.h`, `kernel_filter.h`, `tiling.h`, `tensor_adapter.h`, `api.h`) |
 | `include/broimage/jit/`, `src/jit/` | Brass JIT `ImagePipelineDesc` (`jit_image_compiler`) and single-source CPU SIMD / portable GPU `mir_image_kernels` |
 | `src/` | Decoders (`decode_jpeg` via `libjpeg-turbo`, own `decode_gif`, `decode_ico`, `decode_tiff`/`decode_geotiff`, `decode_cr3`, `heif_*`, `ktx2`), image ops, `tensor_adapter.cpp`, `kernel_filter.cpp` |
 | `src/api/` | Bronze JS binding (`broimage_api`) |
@@ -59,5 +59,5 @@ ctest --test-dir build -C Release --output-on-failure
 
 - **Bit-exact determinism:** `compare.cpp` and `sharpness.cpp` use integer BT.601 luma and integer sums (and fixed SSIM summation order) for cross-machine/thread-count exactness. `src/motion.cpp` compiles with `-ffp-contract=off` on non-MSVC to match JS double-precision arithmetic bit-for-bit without FMA contraction.
 - **Untrusted-input safety:** Every decoder and header parser must bounds-check sizes, offsets, and `DecodeLimits` against overflow before allocating or indexing pixel buffers.
-- **HEIC / AVIF boundaries:** Never link or bundle an HEVC decoder — HEIC uses WIC (Windows), ImageIO (Apple), or `dlopen("libheif")` (Unix). AVIF delegates AV1 decoding to the host via `set_av1_decoder`.
+- **HEIC / AVIF boundaries:** Never link or bundle an HEVC decoder. HEIC uses WIC (Windows), ImageIO (Apple), or `dlopen("libheif")` (Unix). AVIF delegates AV1 decoding to the host via `set_av1_decoder`.
 - **Ecosystem rules:** Keep every source file strictly `< 1,000` lines. Edit sibling repos in `../<name>`, never under `build/_deps/`. Dependencies resolve via `cmake/bro_deps.cmake` (siblings track `main`; only third-party `libjpeg-turbo` is pinned).

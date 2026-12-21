@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Pure C++20 image processing for the
-[bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md) —
+[bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md):
 decode/encode, geometric and color ops, ML normalization, and composable
 typed-buffer kernels.
 
@@ -67,9 +67,9 @@ A plain clone resolves sibling dependencies (`bromath`, `brotensor`, `bronze`,
 `brass`) from `../<name>` or fetches them at configure:
 
 ```bash
-cmake -B build
-cmake --build build --config Debug
-ctest --test-dir build -C Debug
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
 Key CMake options (full dependency rules and CI matrix in
@@ -78,7 +78,7 @@ Key CMake options (full dependency rules and CI matrix in
 | Option | Default | Effect |
 |---|---|---|
 | `BROIMAGE_WITH_TENSOR` | `ON` | Enable `brotensor` adapter; `OFF` drops `brotensor` completely |
-| `BROIMAGE_ENABLE_API` | `ON` | Build `broimage_api` (`bro.image`); `OFF` skips the JS binding (and drops `bronze` when `BROIMAGE_WITH_TENSOR=OFF`) |
+| `BROIMAGE_ENABLE_API` | `ON` | Build `broimage_api` (`bro.image`); `OFF` skips the JS binding and drops `bronze` |
 | `BROIMAGE_WITH_JIT` | `ON` | Compile fused preproc & Brass MIR image pipelines; `OFF` uses plain C++ only |
 | `BROIMAGE_WITH_BROKERNEL` | `OFF` | Enable `brokernel` (`std::image`) 2D `KernelFilter` (`BROIMAGE_HAS_BROKERNEL=1`) |
 | `BROIMAGE_FETCH_JPEG_TURBO` | `OFF` | Build pinned `libjpeg-turbo` from source instead of using an installed copy |
@@ -91,9 +91,9 @@ CI tests the default config on Linux (GCC, Clang), Windows (MSVC), and macOS
 
 ## Documentation
 
-- [docs/ops.md](docs/ops.md) — full codec/HEIF/TIFF/KTX2 specs, kernel catalog,
+- [docs/ops.md](docs/ops.md): full codec/HEIF/TIFF/KTX2 specs, kernel catalog,
   GPU boundary (`bro.image.gpu.*`), dependency resolution, CI, and versioning.
-- [bro multi-repo workflow](https://github.com/wlejon/bro/blob/main/docs/multi-repo-workflow.md) —
+- [bro multi-repo workflow](https://github.com/wlejon/bro/blob/main/docs/multi-repo-workflow.md):
   sibling checkout layout for local development.
 
 ## License

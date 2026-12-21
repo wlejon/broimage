@@ -25,11 +25,11 @@ terminal images, and `brothumb`'s thumbnails.
   `probe_dimensions_memory`, and `open_frames`. `open_frames` returns a
   `FrameDecoder` that steps composed frames one at a time in bounded memory.
 - **TIFF & GeoTIFF (`geotiff.h`)**: page 0; uncompressed, LZW (with horizontal
-  predictor), Deflate, PackBits, and JPEG compression; 1–16-bit gray, RGB(A),
-  palette, CMYK, JPEG YCbCr; strips or tiles; chunky or planar; either byte
-  order. `read_geotiff_info_*` and `decode_geotiff_*_f32` read GeoTIFF metadata
-  (BigTIFF, pixel scale, tiepoints, model transform, NoData, EPSG) and windowed
-  float32 rasters (`RasterWindow`).
+  predictor), Deflate, PackBits, and JPEG compression; 1/2/4/8/16-bit gray,
+  RGB(A), palette, CMYK, JPEG YCbCr; strips or tiles; chunky or planar; either
+  byte order. `read_geotiff_info_*` and `decode_geotiff_*_f32` read GeoTIFF
+  metadata (BigTIFF, pixel scale, tiepoints, model transform, NoData, EPSG) and
+  windowed float32 rasters (`RasterWindow`).
 - **Scaled & EXIF-thumbnail decode (`decode.h`)**: `decode_memory_scaled` /
   `decode_file_scaled` decode upright images sized for a box (`ScaleFit::Contain`
   or `Cover`) using `libjpeg-turbo` scaled IDCT, EXIF/HEIF thumbnails, or Canon
@@ -58,10 +58,10 @@ A HEIF container reader written from ISO/IEC 23008-12, MIAF, and the AVIF spec:
 - **AV1 pixels** come from a decoder registered by the host (`set_av1_decoder`;
   `bro` uses `dav1d`); `broimage` converts 8/10/12-bit 4:2:0 / 4:2:2 / 4:4:4 /
   mono YUV to RGBA itself, tone-mapping PQ/HLG to SDR.
-- **HEVC pixels** are decoded by the system only — WIC on Windows (with the
+- **HEVC pixels** are decoded by the system only: WIC on Windows (requires the
   Store's HEVC Video Extensions), ImageIO on macOS, and on Linux the system's
   `libheif` when installed (loaded via `dlopen` at runtime, never linked or
-  shipped; without it HEIC reports that `libheif` must be installed).
+  shipped; without it, HEIC reports that `libheif` must be installed).
 - `can_decode(type)` reports what the current machine can read.
 
 ### Metadata, Safety & Specialized Formats
@@ -116,7 +116,7 @@ A HEIF container reader written from ISO/IEC 23008-12, MIAF, and the AVIF spec:
   buffers. General image-math surface exposed to JS as `bro.image`.
 - **Tiling**: feather-window generation, weighted tile accumulation, and final
   accumulator normalize for splitting large images into overlapping tiles,
-  running a local operator per tile, and blending outputs seamlessly.
+  running a local operator per tile, and blending outputs without visible seams.
 - **Tensor adapter**: forwarders to `brotensor`'s `image_normalize` and
   `image_u8_to_f32_nhwc_to_nchw` so callers stay on `broimage` when targeting a
   `brotensor::Tensor`.
@@ -139,10 +139,11 @@ GPU image ops live in `brotensor` (one home for CUDA, Metal, and Vulkan
 kernels); `broimage` forwards into them when handed a GPU `brotensor::Tensor`,
 and the op runs on that tensor's device.
 
-`broimage`'s GPU story is `brotensor` *compute* on tensors — it has no WebGL and
-does not render. The JS `bro.image.gpu.*` surface (`colormap`, `fbm2D`) is a
-**WebGL2 renderer living in `bro`**, not in `broimage`. It shares the
-`bro.image` namespace with these CPU kernels for ergonomics (e.g. CPU `lookup`
+`broimage`'s GPU path is `brotensor` compute on tensors; it has no rendering
+layer. The JS `bro.image.gpu.*` surface (`colormap`, `fbm2D`) is a separate
+`bro.kernel` Vulkan compute implementation living in `bro` (`brokernel` kernels
+dispatched via `bro.kernel` and presented via `canvas.getContext('kernel')`).
+It shares the `bro.image` namespace and LUT helpers (for example, CPU `lookup`
 and GPU `colormap` both consume a LUT built by `bro.image.gradient`), but is a
 separate layer.
 
@@ -185,18 +186,20 @@ this build tree so the binding matches the host `bronze` runtime. See `bro`'s
 
 ### CI & Versioning
 
-CI builds and tests on Linux (GCC + Clang), Windows (MSVC), and macOS/arm64 in
-the default configuration consumed by `brolm` and `brosoundml`. A separate job
-builds `BROIMAGE_WITH_TENSOR=OFF` (the minimal tensor-free config a bare `bro`
-build uses) to catch symbols leaking outside the `BROIMAGE_WITH_TENSOR` guard.
-Every job builds a plain clone with no sibling checkouts.
+CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request` and
+`workflow_dispatch`. It builds and tests on Linux (GCC + Clang), Windows
+(MSVC), and macOS/arm64 in the default configuration consumed by `brolm` and
+`brosoundml`. A separate job builds `BROIMAGE_WITH_TENSOR=OFF` (the minimal
+tensor-free config a bare `bro` build uses) to catch symbols leaking outside
+the `BROIMAGE_WITH_TENSOR` guard. Every job builds a plain clone with no
+sibling checkouts.
 
 Coverage of `src/` + `include/broimage/` lands in each run's job summary
-(`-DBROIMAGE_COVERAGE=ON` locally; GCC/Clang only).
-[CodeQL](../.github/workflows/codeql.yml) runs weekly and on every push because
-decoders parse untrusted image bytes and downstream ops index buffers from
-header-derived dimensions. Vendored `third_party/stb` and
-`third_party/basis_universal` are excluded from both.
+(`-DBROIMAGE_COVERAGE=ON` locally; GCC/Clang only), excluding vendored
+`third_party/`. [CodeQL](../.github/workflows/codeql.yml) runs on
+`pull_request`, weekly on schedule, and via `workflow_dispatch` to catch
+bounds/overflow bugs when parsing untrusted image headers and pixels. CodeQL
+pre-builds `stb_image` and sibling dependencies outside the traced build.
 
 **Versioning:** Pre-1.0. Consumers build from source (a sibling working tree or
 `main`), so a tag is a release marker rather than an ABI compatibility promise.

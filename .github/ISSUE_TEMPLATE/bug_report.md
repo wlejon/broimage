@@ -4,14 +4,14 @@ about: An image decodes or encodes wrongly, a kernel produces wrong pixels, a fi
 labels: bug
 ---
 
-**The input:** the image file (attach it if you can — a decode bug is far
+**The input:** the image file (attach it if you can; a decode bug is far
 easier to fix with the file) or the call and buffer shape that shows it.
 
 **What should have happened** (what another decoder, PIL/OpenCV, or a
 browser shows):
 
 **What broimage did instead** (the pixels or dimensions, the error, a crash,
-or the failing `ctest --output-on-failure` output — paste it):
+or the failing `ctest --output-on-failure` output):
 
 ```
 ```

@@ -115,8 +115,6 @@ if(NOT TARGET stb_image)
     )
 endif()
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/jpeg_turbo.cmake)
-
 # --- basis_universal transcoder (vendored: KTX2 -> GPU formats) ---
 #
 # Transcode-only slice of BinomialLLC/basis_universal (transcoder/ plus the
@@ -224,8 +222,7 @@ endif()
 if(BROIMAGE_WITH_TENSOR)
     target_sources(broimage PRIVATE src/tensor_adapter.cpp)
 endif()
-target_sources(broimage PRIVATE src/decode_jpeg.cpp src/decode_scaled.cpp src/decode_cr3.cpp)
-target_link_libraries(broimage PRIVATE broimage_jpeg_turbo)
+target_sources(broimage PRIVATE src/decode_jpeg.cpp src/jpeg_read.cpp src/jpeg_scan.cpp src/jpeg_pixels.cpp src/decode_scaled.cpp src/decode_cr3.cpp)
 # HEIC (HEVC) is decoded by the system, never by code of ours: WIC on
 # Windows, ImageIO on Apple platforms, the system's libheif elsewhere on
 # Unix (opened at run time with dlopen, never linked), nothing on the rest.

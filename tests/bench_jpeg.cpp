@@ -1,6 +1,6 @@
-// JPEG decode benchmark: stb_image against libjpeg-turbo at full size and
+// JPEG decode benchmark: stb_image against broimage's own decoder at full size and
 // each DCT scale, the thumbnail and screen-sized scaled decodes, the EXIF
-// thumbnail, and how far turbo's pixels are from stb's.
+// thumbnail, and how far its pixels are from stb's.
 //
 //   broimage_bench_jpeg <file-or-directory>... [--runs N] [--thumb PX] [--screen WxH]
 //
@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
     }
 
     std::printf("%-14s %9s | %8s %8s %8s %8s %8s | %8s %8s | %7s %7s | %7s %8s %6s\n", "file", "size",
-                "stb", "turbo", "1/2", "1/4", "1/8", "thumb", "stbthumb", "screen", "exif", "maxdiff", "meandiff",
+                "stb", "own", "1/2", "1/4", "1/8", "thumb", "stbthumb", "screen", "exif", "maxdiff", "meandiff",
                 ">4");
     Sum sum;
     std::vector<fs::path> cr3_rows;

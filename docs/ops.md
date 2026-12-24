@@ -14,12 +14,20 @@ terminal images, and `brothumb`'s thumbnails.
 
 ### Standard Decode / Encode
 
-- **RGBA decode** from files or in-memory buffers: JPEG via `libjpeg-turbo`
-  (SIMD decode + 1/8..8/8 scaled IDCT); GIF (still, animated, and streaming
-  frame-by-frame), ICO/CUR, TIFF, and Canon CR3 embedded JPEGs (`THMB`, `PRVW`,
-  full-size) through `broimage`'s own decoders, and so WebP: lossy, lossless,
-  with alpha and animated, every pixel as `libwebp` gives it; PNG, BMP, TGA, PSD, PIC, PNM,
+- **RGBA decode** from files or in-memory buffers: through
+  `broimage`'s own decoders GIF (still, animated, and streaming frame-by-frame),
+  ICO/CUR, TIFF, Canon CR3 embedded JPEGs (`THMB`, `PRVW`, full-size), WebP
+  (lossy, lossless, with alpha and animated, every pixel as `libwebp` gives it)
+  and JPEG; PNG, BMP, TGA, PSD, PIC, PNM,
   and HDR through vendored `stb_image`.
+- **JPEG**: baseline and progressive, 8-bit, any whole-number sampling, grey,
+  YCbCr, RGB, CMYK and YCCK, restart intervals; not arithmetic-coded, lossless or
+  12-bit. Every pixel is as `libjpeg-turbo` gives it by default (accurate integer
+  transform, fancy upsampling, a progressive file's block smoothing), at full
+  size and at 1/2, 1/4 and 1/8; at the other eighths within 3 levels. A file cut
+  short gives the picture as far as it goes. It decodes on several threads:
+  restart intervals apart, scans of a progressive file apart, transform and
+  colours behind the reading.
 - **Host codec registry & streaming animation (`codec.h`)**: hosts register
   additional formats once via `register_codec` (e.g. `bro` registers
   SVG), automatically wiring them into `decode_*`,
@@ -33,7 +41,7 @@ terminal images, and `brothumb`'s thumbnails.
   windowed float32 rasters (`RasterWindow`).
 - **Scaled & EXIF-thumbnail decode (`decode.h`)**: `decode_memory_scaled` /
   `decode_file_scaled` decode upright images sized for a box (`ScaleFit::Contain`
-  or `Cover`) using `libjpeg-turbo` scaled IDCT, EXIF/HEIF thumbnails, or Canon
+  or `Cover`) using a JPEG's transform at the size nearest, EXIF/HEIF thumbnails, or Canon
   CR3 embedded JPEGs (`THMB`/`PRVW`/full) before final area resize.
   `decode_exif_thumbnail` / `decode_file_exif_thumbnail` extract and aspect-crop
   embedded JPEG/CR3 thumbnails reading at most the file head.
@@ -165,7 +173,6 @@ target and is reused with its backend.
 | `BROIMAGE_ENABLE_API` | `ON` | Build `broimage_api` JS binding (`bro.image`); `OFF` drops `bronze` |
 | `BROIMAGE_WITH_JIT` | `ON` | Compile fused preproc & Brass MIR image pipelines; `OFF` keeps plain C++ kernels only |
 | `BROIMAGE_WITH_BROKERNEL` | `OFF` | Enable `brokernel` (`std::image`) 2D `KernelFilter` (`BROIMAGE_HAS_BROKERNEL=1`) |
-| `BROIMAGE_FETCH_JPEG_TURBO` | `OFF` | Build pinned `libjpeg-turbo` from source instead of searching for an installed package |
 | `BROIMAGE_COVERAGE` | `OFF` | Instrument `broimage` for gcov coverage (`--coverage -O0 -g`, GCC/Clang top-level only) |
 | `BROTENSOR_WITH_CUDA` / `_METAL` / `_VULKAN` | `OFF` | Forward GPU backend selection to `brotensor` in standalone builds |
 | `BROIMAGE_TESTS` | `ON` standalone | Build unit/integration tests and `broimage_bench_jpeg` |
@@ -177,10 +184,8 @@ Ecosystem siblings (`bromath`, `brotensor`, `brokernel`, and for the JS binding
 / JIT, [bronze](https://github.com/wlejon/bronze) and
 [brass](https://github.com/wlejon/brass)) resolve via `cmake/bro_deps.cmake`: an
 existing target wins, then a working tree beside this repo (`../<name>`), then
-the head of `main` fetched at configure (siblings are never commit-pinned). Only
-the external third-party library `libjpeg-turbo` (`cmake/jpeg_turbo.cmake`,
-used when no installed copy is found or `BROIMAGE_FETCH_JPEG_TURBO=ON`) is
-pinned to an exact commit; `third_party/` vendors `stb` (`stb_image` /
+the head of `main` fetched at configure (siblings are never commit-pinned).
+`third_party/` vendors `stb` (`stb_image` /
 `stb_image_write`) and `basis_universal` (transcode-only + `zstddeclib.c`).
 There are no submodules; override any dependency with
 `-DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>`. `bronze` and `brass` compile inside

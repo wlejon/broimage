@@ -10,9 +10,8 @@
 
 namespace broimage {
 
-// Decode an image file into an RGBA8 buffer: JPEG via libjpeg-turbo (stb_image
-// in a build without it); PNG, BMP, TGA, PSD, PIC, PNM and HDR via stb_image;
-// WebP and GIF (an animation's first frame), ICO/CUR, TIFF and HEIF
+// Decode an image file into an RGBA8 buffer: PNG, BMP, TGA, PSD, PIC, PNM and HDR via stb_image;
+// JPEG, WebP and GIF (an animation's first frame), ICO/CUR, TIFF and HEIF
 // (AVIF through a host's AV1 decoder, HEIC through the OS: heif.h) by
 // broimage's own decoders; a Canon CR3 as its embedded full-size JPEG (the
 // RAW data itself is not decoded); and whatever the host registered (codec.h: bro
@@ -161,7 +160,7 @@ void apply_exif_orientation(Image& img, ExifOrientation orient);
 // box asks for, never larger than the image itself.
 //
 // It costs what that size needs rather than what the file holds. A JPEG
-// decodes through libjpeg-turbo's scaled IDCT at the smallest of 1/8, 2/8,
+// decodes, by a smaller transform, at the smallest of 1/8, 2/8,
 // ... 8/8 whose result still covers the target, then an area resize takes it
 // to the target: a 256 px thumbnail of a 24 MP photo decodes at 1/8. When the
 // target is no bigger than a JPEG's EXIF thumbnail (decode_exif_thumbnail)
@@ -188,7 +187,7 @@ struct ScaledDecodeOptions {
 
 enum class ScaledDecodePath {
     Full,           // decoded whole (any format, or a JPEG asked for its full size)
-    Dct,            // a JPEG decoded at dct_scale/8 by libjpeg-turbo
+    Dct,            // a JPEG decoded at dct_scale/8
     ExifThumbnail,  // the JPEG's EXIF thumbnail
     HeifThumbnail,  // the HEIF's thumbnail item
     RawPreview,     // one of a RAW file's embedded JPEGs (CR3: THMB, PRVW or the full-size one)

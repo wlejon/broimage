@@ -238,7 +238,6 @@ bool decode_memory_scaled(const uint8_t* data, std::size_t size, const ScaledDec
         int scale = 1;
         while (scale < 8 && (detail::jpeg_scaled_size(sw, scale) < rw || detail::jpeg_scaled_size(sh, scale) < rh))
             ++scale;
-        // On a failure the whole decode below tries again, stb_image included.
         if (detail::jpeg_decode(data, size, scale, img, nullptr)) {
             apply_exif_orientation(img, orient);
             return finish(img, scale == 8 ? ScaledDecodePath::Full : ScaledDecodePath::Dct, scale);

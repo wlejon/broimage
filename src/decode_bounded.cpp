@@ -185,7 +185,8 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
             out.frames[0].rgba = std::move(img.pixels);
             return true;
         }
-        // What libjpeg-turbo will not read (a 12-bit frame), stb_image may.
+        fail(error, why.c_str(), out);
+        return false;
     }
 
     if (int iw = 0, ih = 0; detail::ico_probe(data, size, iw, ih)) {

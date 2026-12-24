@@ -22,7 +22,7 @@ Every repo in the stack routes image work through `broimage`: `bro` (HTML
 
 | Area | Highlights |
 |---|---|
-| **Codecs & Containers** | JPEG (`libjpeg-turbo` SIMD + scaled IDCT), own GIF and WebP (animated/streaming `FrameDecoder`), ICO/CUR, TIFF & GeoTIFF (`geotiff.h`), Canon CR3 embedded previews/EXIF, HEIF (AVIF via registered AV1, HEIC via OS), KTX2 (`basis_universal`), PNG/BMP/TGA/PSD/PIC/PNM/HDR (`stb_image`), host-extensible `register_codec` (`codec.h`); own PNG writer (multithreaded, same bytes on any machine), JPEG encode |
+| **Codecs & Containers** | own JPEG (SIMD, multithreaded, decodes at any eighth of its size), GIF and WebP (animated/streaming `FrameDecoder`), ICO/CUR, TIFF & GeoTIFF (`geotiff.h`), Canon CR3 embedded previews/EXIF, HEIF (AVIF via registered AV1, HEIC via OS), KTX2 (`basis_universal`), PNG/BMP/TGA/PSD/PIC/PNM/HDR (`stb_image`), host-extensible `register_codec` (`codec.h`); own PNG writer (multithreaded, same bytes on any machine), JPEG encode |
 | **Metadata & Safety** | Header dimension probe, EXIF metadata & auto-orientation, scaled & EXIF-thumbnail decode (`decode_*_scaled`, `decode_*_exif_thumbnail`), PNG `tEXt`/`zTXt`/`iTXt`, 16-bit & HDR decode, `DecodeLimits`-bounded & animated decode |
 | **Geometric, Align & Alpha** | Resize (`Nearest`/`Bilinear`/`Bicubic`/`Lanczos3`/`Area`), strided u8 ops, crop, letterbox, pad, flip, 90° rotate, similarity alignment & affine warp (`align.h`), alpha-correct premultiply & resize |
 | **Analysis & Oracle Ops** | Focus/sharpness (`sharpness.h`: integer-exact Laplacian variance & Tenengrad), image comparison (`compare.h`: RMS, PSNR, SSIM, cell grid), block motion & Lucas-Kanade residuals (`motion.h`) |
@@ -81,7 +81,6 @@ Key CMake options (full dependency rules and CI matrix in
 | `BROIMAGE_ENABLE_API` | `ON` | Build `broimage_api` (`bro.image`); `OFF` skips the JS binding and drops `bronze` |
 | `BROIMAGE_WITH_JIT` | `ON` | Compile fused preproc & Brass MIR image pipelines; `OFF` uses plain C++ only |
 | `BROIMAGE_WITH_BROKERNEL` | `OFF` | Enable `brokernel` (`std::image`) 2D `KernelFilter` (`BROIMAGE_HAS_BROKERNEL=1`) |
-| `BROIMAGE_FETCH_JPEG_TURBO` | `OFF` | Build pinned `libjpeg-turbo` from source instead of using an installed copy |
 | `BROIMAGE_COVERAGE` | `OFF` | GCC/Clang gcov coverage instrumentation (top-level builds only) |
 | `BROTENSOR_WITH_CUDA` / `_METAL` / `_VULKAN` | `OFF` | Forward GPU backend to `brotensor` in standalone builds |
 | `BROIMAGE_TESTS` / `_INSTALL` | `ON` standalone / `OFF` | Build unit tests / opt-in install targets |

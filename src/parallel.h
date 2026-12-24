@@ -16,13 +16,13 @@ inline std::size_t threads_for(std::size_t pieces) {
     return std::min<std::size_t>({pieces, std::max(1u, std::thread::hardware_concurrency()), 16});
 }
 
-/// work(i) for every i under `count`, in no order, on as many threads as there are.
+/// work(i) for every i under `count`, begun in order, on as many threads as there are (or `most`).
 template <class Work>
-void on_threads(std::size_t count, Work work) {
+void on_threads(std::size_t count, Work work, std::size_t most = 16) {
     std::atomic<std::size_t> next{0};
     const auto run = [&] { for (std::size_t i; (i = next.fetch_add(1)) < count;) work(i); };
     std::vector<std::thread> others;
-    const std::size_t threads = threads_for(count);
+    const std::size_t threads = std::min(threads_for(count), most);
     others.reserve(threads);
     try {
         for (std::size_t i = 1; i < threads; ++i) others.emplace_back(run);

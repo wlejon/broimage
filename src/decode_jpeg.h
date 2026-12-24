@@ -1,5 +1,5 @@
 #pragma once
-// Internal: JPEG through libjpeg-turbo, at full size or DCT-scaled.
+// Internal: JPEG, at full size or by a smaller transform at eighths of it.
 
 #include "broimage/buffer.h"
 
@@ -14,7 +14,7 @@ bool is_jpeg(const uint8_t* data, std::size_t size);
 // The frame's stored size (before any EXIF orientation), from its SOF.
 bool jpeg_probe(const uint8_t* data, std::size_t size, int& width, int& height, int& channels);
 
-// What decoding at `scale`/8 (1..8) gives: libjpeg rounds each side up.
+// What decoding at `scale`/8 (1..8) gives: each side rounded up.
 inline int jpeg_scaled_size(int full, int scale) { return int((int64_t(full) * scale + 7) / 8); }
 
 // Decode at `scale`/8 of the stored size into RGBA8, as stored (no EXIF

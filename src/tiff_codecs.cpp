@@ -166,8 +166,7 @@ bool tiff_jpeg(const uint8_t* tables, std::size_t tables_n, const uint8_t* src, 
         }
     }
     s.insert(s.end(), src + i, src + n);
-    // libjpeg-turbo when the build has it, as for a JPEG file; channels as stb
-    // would give them (gray as its luma weights, which keep a gray value).
+    // Channels as stb would give them: gray as its luma weights, which keep a gray value.
     if (Image img; jpeg_decode(s.data(), s.size(), 8, img, nullptr)) {
         w = img.width;
         h = img.height;
@@ -185,13 +184,7 @@ bool tiff_jpeg(const uint8_t* tables, std::size_t tables_n, const uint8_t* src, 
         }
         return true;
     }
-    if (s.size() > std::size_t(std::numeric_limits<int>::max())) return false;
-    int c = 0;
-    stbi_uc* px = stbi_load_from_memory(s.data(), int(s.size()), &w, &h, &c, channels);
-    if (!px) return false;
-    out.assign(px, px + std::size_t(w) * std::size_t(h) * std::size_t(channels));
-    stbi_image_free(px);
-    return true;
+    return false;
 }
 
 } // namespace broimage::detail

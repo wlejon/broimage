@@ -182,6 +182,11 @@ target_sources(broimage PRIVATE
     src/decode.cpp
     src/decode_bounded.cpp
     src/decode_gif.cpp
+    src/decode_webp.cpp
+    src/webp_vp8.cpp
+    src/webp_vp8_pixels.cpp
+    src/webp_vp8l.cpp
+    src/webp_vp8l_transforms.cpp
     src/codec.cpp
     src/decode_tiff.cpp
     src/decode_geotiff.cpp

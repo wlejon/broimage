@@ -17,11 +17,12 @@ terminal images, and `brothumb`'s thumbnails.
 - **RGBA decode** from files or in-memory buffers: JPEG via `libjpeg-turbo`
   (SIMD decode + 1/8..8/8 scaled IDCT); GIF (still, animated, and streaming
   frame-by-frame), ICO/CUR, TIFF, and Canon CR3 embedded JPEGs (`THMB`, `PRVW`,
-  full-size) through `broimage`'s own decoders; PNG, BMP, TGA, PSD, PIC, PNM,
+  full-size) through `broimage`'s own decoders, and so WebP: lossy, lossless,
+  with alpha and animated, every pixel as `libwebp` gives it; PNG, BMP, TGA, PSD, PIC, PNM,
   and HDR through vendored `stb_image`.
 - **Host codec registry & streaming animation (`codec.h`)**: hosts register
-  additional formats once via `register_codec` (e.g. `bro` registers WebP via
-  `libwebp` and SVG via Skia), automatically wiring them into `decode_*`,
+  additional formats once via `register_codec` (e.g. `bro` registers
+  SVG), automatically wiring them into `decode_*`,
   `probe_dimensions_memory`, and `open_frames`. `open_frames` returns a
   `FrameDecoder` that steps composed frames one at a time in bounded memory.
 - **TIFF & GeoTIFF (`geotiff.h`)**: page 0; uncompressed, LZW (with horizontal

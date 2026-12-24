@@ -3,6 +3,7 @@
 #include "broimage/codec.h"
 
 #include "decode_gif.h"
+#include "decode_webp.h"
 
 #include <array>
 #include <atomic>
@@ -99,6 +100,9 @@ std::unique_ptr<FrameDecoder> open_frames(SharedBytes bytes, std::string* error)
     }
     if (detail::is_gif(d, n)) {
         if (auto dec = detail::gif_open(d, n, bytes, &why)) return dec;
+    }
+    if (detail::webp_is_animated(d, n)) {
+        if (auto dec = detail::webp_open(d, n, bytes, &why)) return dec;
     }
     Image first;
     std::string still_why;

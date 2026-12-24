@@ -5,15 +5,14 @@
 // pixels are the same bytes on any machine.
 #include "broimage/encode.h"
 
+#include "parallel.h"
+
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <system_error>
-#include <thread>
 #include <vector>
 
 namespace broimage {
@@ -360,20 +359,6 @@ void closeChunk(std::vector<uint8_t>& out, std::size_t at, const char* kind) {
     put32(out.data() + out.size() - 4, crc);
 }
 
-template <class Work>
-void onThreads(std::size_t count, Work work) {
-    const std::size_t threads = std::min<std::size_t>({count, std::max(1u, std::thread::hardware_concurrency()), 16});
-    std::atomic<std::size_t> next{0};
-    const auto run = [&] { for (std::size_t i; (i = next.fetch_add(1)) < count;) work(i); };
-    std::vector<std::thread> others;
-    others.reserve(threads);
-    try {
-        for (std::size_t i = 1; i < threads; ++i) others.emplace_back(run);
-    } catch (const std::system_error&) {}  // no more to be had: those there are do it all
-    run();
-    for (auto& t : others) t.join();
-}
-
 }  // namespace
 
 bool encode_png_memory(std::vector<uint8_t>& out, const uint8_t* pixels, int width, int height, int channels, int stride_bytes) {
@@ -384,7 +369,7 @@ bool encode_png_memory(std::vector<uint8_t>& out, const uint8_t* pixels, int wid
     const std::size_t rows = std::max<std::size_t>(1, kStrip / line), strips = (static_cast<std::size_t>(height) + rows - 1) / rows;
 
     std::vector<uint8_t> filtered(line * height);
-    onThreads(strips, [&](std::size_t s) {
+    detail::on_threads(strips, [&](std::size_t s) {
         std::vector<uint8_t> tried(bytes);
         for (std::size_t y = s * rows, to = std::min<std::size_t>(y + rows, height); y < to; ++y)
             filterRow(pixels + y * stride, y ? pixels + (y - 1) * stride : nullptr, bytes, channels, tried, filtered.data() + y * line);
@@ -392,7 +377,7 @@ bool encode_png_memory(std::vector<uint8_t>& out, const uint8_t* pixels, int wid
 
     std::vector<std::vector<uint8_t>> packed(strips);
     std::vector<uint32_t> sums(strips);
-    onThreads(strips, [&](std::size_t s) {
+    detail::on_threads(strips, [&](std::size_t s) {
         const std::size_t from = s * rows * line, to = std::min(from + rows * line, filtered.size());
         auto& chunk = packed[s];
         chunk.reserve((to - from) / 2);

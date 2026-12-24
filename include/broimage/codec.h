@@ -3,8 +3,8 @@
 // Decoders a host registers, and animations decoded a frame at a time.
 //
 // REGISTERED CODECS. broimage reads what stb_image and its own decoders
-// (TIFF, ICO, GIF) read. A host that links a decoder broimage does not carry
-// (bro registers WebP from libwebp and SVG from Skia) adds it here, once, and
+// (WebP, TIFF, ICO, GIF) read. A host that links a decoder broimage does not carry
+// (bro registers SVG) adds it here, once, and
 // from then on every entry point — decode_memory and its oriented, file and
 // bounded variants, probe_dimensions_memory, open_frames — reads that format
 // too, on any thread. Registered codecs are tried before broimage's own,
@@ -81,11 +81,11 @@ void register_codec(const Codec& codec);
 // The registered codec that recognises `data`, or null.
 const Codec* find_registered_codec(const uint8_t* data, std::size_t size);
 
-// Whether a codec of this name ("webp", "svg") is registered.
+// Whether a codec of this name ("svg") is registered.
 bool has_registered_codec(const char* name);
 
-// The frames of `bytes`: an animated GIF or a registered animated format
-// (bro: WebP) frame by frame, any other image as one frame. Null when
+// The frames of `bytes`: an animated GIF, an animated WebP or a registered
+// animated format frame by frame, any other image as one frame. Null when
 // nothing decodes it (`error` says why). Cheap: it reads the headers and
 // allocates the canvas; frames decode in next().
 std::unique_ptr<FrameDecoder> open_frames(SharedBytes bytes, std::string* error = nullptr);

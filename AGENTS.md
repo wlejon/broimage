@@ -49,7 +49,7 @@ ctest --test-dir build -C Release --output-on-failure
 |---|---|
 | `include/broimage/` | Public headers (`buffer.h`, `version.h`, `decode.h`, `encode.h`, `codec.h`, `exif.h`, `heif.h`, `geotiff.h`, `ktx2.h`, `png_text.h`, `geometric.h`, `color.h`, `alpha.h`, `align.h`, `sharpness.h`, `compare.h`, `motion.h`, `normalize.h`, `preproc.h`, `preproc_jit.h`, `presets.h`, `kernels.h`, `kernel_filter.h`, `tiling.h`, `tensor_adapter.h`, `api.h`) |
 | `include/broimage/jit/`, `src/jit/` | Brass JIT `ImagePipelineDesc` (`jit_image_compiler`) and single-source CPU SIMD / portable GPU `mir_image_kernels` |
-| `src/` | Decoders (`decode_jpeg` via `libjpeg-turbo`, own `decode_gif`, `decode_ico`, `decode_tiff`/`decode_geotiff`, `decode_cr3`, `heif_*`, `ktx2`), image ops, `tensor_adapter.cpp`, `kernel_filter.cpp` |
+| `src/` | Decoders (`decode_jpeg` via `libjpeg-turbo`, own `decode_webp` (`webp_vp8*` lossy, `webp_vp8l*` lossless), `decode_gif`, `decode_ico`, `decode_tiff`/`decode_geotiff`, `decode_cr3`, `heif_*`, `ktx2`), image ops, `tensor_adapter.cpp`, `kernel_filter.cpp` |
 | `src/api/` | Bronze JS binding (`broimage_api`) |
 | `third_party/` | Vendored `stb` (`stb_image`, `stb_image_write`) and `basis_universal` (transcode-only + `zstddeclib.c`) |
 | `cmake/` | `bro_deps.cmake`, `jpeg_turbo.cmake` (pinned third-party `libjpeg-turbo`) |

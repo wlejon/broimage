@@ -5,6 +5,7 @@
 #include "broimage/codec.h"
 
 #include "decode_gif.h"
+#include "decode_webp.h"
 #include "decode_ico.h"
 #include "decode_jpeg.h"
 #include "decode_tiff.h"
@@ -66,7 +67,7 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         return true;
     };
 
-    // Animations — a GIF, or a registered format with frames (bro: WebP) —
+    // Animations — a GIF, a WebP, or a registered format with frames —
     // a frame at a time: the frame count from the headers is the bound, and
     // the decoder holds one canvas, not every frame.
     const Codec* reg = find_registered_codec(data, size);
@@ -76,6 +77,8 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         frames = reg->open_frames(std::make_shared<const std::vector<uint8_t>>(data, data + size), &why);
     else if (detail::is_gif(data, size))
         frames = detail::gif_open(data, size, nullptr, &why);
+    else if (detail::webp_is_animated(data, size))
+        frames = detail::webp_open(data, size, nullptr, &why);
     if (frames) {
         const int count = frames->frame_count();
         if (count <= 0) {
@@ -94,7 +97,7 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         }
         return true;
     }
-    if (detail::is_gif(data, size) || (reg && reg->open_frames)) {
+    if (detail::is_gif(data, size) || detail::webp_is_animated(data, size) || (reg && reg->open_frames)) {
         fail(error, why.empty() ? "the animation could not be read" : why.c_str(), out);
         return false;
     }
@@ -112,6 +115,25 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
                 return true;
             }
         }
+    }
+
+    if (detail::is_webp(data, size)) {
+        int w = 0, h = 0, c = 0;
+        if (!detail::webp_probe(data, size, w, h, c)) {
+            fail(error, "the WebP's size could not be read", out);
+            return false;
+        }
+        if (!within(uint64_t(w), uint64_t(h), 1)) return false;
+        Image img;
+        if (!detail::webp_decode(data, size, img, &why)) {
+            fail(error, why.c_str(), out);
+            return false;
+        }
+        out.width = img.width;
+        out.height = img.height;
+        out.frames.resize(1);
+        out.frames[0].rgba = std::move(img.pixels);
+        return true;
     }
 
     if (detail::heif_sniff(data, size)) {

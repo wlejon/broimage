@@ -9,6 +9,7 @@
 #include "decode_jpeg.h"
 #include "decode_tiff.h"
 #include "decode_gif.h"
+#include "decode_webp.h"
 #include "decode_heif.h"
 #include "heif_parse.h"
 
@@ -171,6 +172,7 @@ const OwnDecoder kOwn[] = {
     {detail::is_ico, ico_probe, ico_decode, nullptr, nullptr},
     {detail::is_tiff, tiff_probe, tiff_decode8, tiff_decode16, tiff_decode32f},
     {detail::is_gif, gif_probe, gif_decode8, nullptr, nullptr},
+    {detail::is_webp, detail::webp_probe, detail::webp_decode, nullptr, nullptr},
 };
 
 const OwnDecoder* own_decoder(const uint8_t* data, std::size_t size) {

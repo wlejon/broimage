@@ -771,12 +771,12 @@ bool can_decode(std::string_view type, std::string* why) {
                                      "image/x-portable-anymap", "image/x-portable-pixmap",
                                      "image/x-portable-graymap", "image/tiff", "image/x-icon",
                                      "image/vnd.microsoft.icon",
-                                     "image/x-canon-cr3"};  // its embedded JPEGs
+                                     "image/webp", "image/x-canon-cr3"};  // its embedded JPEGs
     for (const char* b : kBuiltIn)
         if (t == b) return true;
-    if (t == "image/webp" || t == "image/svg+xml") {
-        if (has_registered_codec(t == "image/webp" ? "webp" : "svg")) return true;
-        if (why) *why = "this build registers no " + std::string(t == "image/webp" ? "WebP" : "SVG") + " decoder";
+    if (t == "image/svg+xml") {
+        if (has_registered_codec("svg")) return true;
+        if (why) *why = "this build registers no SVG decoder";
         return false;
     }
     if (t == "image/avif" || t == "image/avif-sequence") {

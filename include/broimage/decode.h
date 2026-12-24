@@ -12,11 +12,11 @@ namespace broimage {
 
 // Decode an image file into an RGBA8 buffer: JPEG via libjpeg-turbo (stb_image
 // in a build without it); PNG, BMP, TGA, PSD, PIC, PNM and HDR via stb_image;
-// ICO/CUR, TIFF, GIF (the first frame) and HEIF
+// WebP and GIF (an animation's first frame), ICO/CUR, TIFF and HEIF
 // (AVIF through a host's AV1 decoder, HEIC through the OS: heif.h) by
 // broimage's own decoders; a Canon CR3 as its embedded full-size JPEG (the
 // RAW data itself is not decoded); and whatever the host registered (codec.h: bro
-// adds WebP and SVG), tried first. TIFF reads page 0: uncompressed, LZW (+ horizontal
+// adds SVG), tried first. TIFF reads page 0: uncompressed, LZW (+ horizontal
 // predictor), Deflate, PackBits and JPEG compression; 1/2/4/8/16-bit
 // samples; gray, RGB(A), palette, CMYK and JPEG YCbCr; strips or tiles;
 // planar configuration 1 or 2 (src/decode_tiff.h has the details). Returns

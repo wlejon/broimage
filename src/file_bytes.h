@@ -1,5 +1,5 @@
 #pragma once
-// Internal: a file's bytes (or its first `max` bytes).
+// Internal: a file's bytes (or its first `max` bytes), read and written.
 
 #include <cstddef>
 #include <cstdint>
@@ -39,6 +39,21 @@ inline bool read_file_bytes(const std::string& path, std::vector<uint8_t>& out, 
     }
     std::fclose(f);
     return ok;
+}
+
+/// All of `bytes` as the file at `path` (UTF-8), in place of what was there.
+inline bool write_file_bytes(const std::string& path, const std::vector<uint8_t>& bytes) {
+#ifdef _MSC_VER
+    const std::filesystem::path fsPath(
+        std::u8string_view(reinterpret_cast<const char8_t*>(path.data()), path.size()));
+    std::FILE* f = nullptr;
+    if (_wfopen_s(&f, fsPath.c_str(), L"wb") != 0) f = nullptr;
+#else
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+#endif
+    if (!f) return false;
+    const bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+    return std::fclose(f) == 0 && ok;
 }
 
 } // namespace broimage::detail

@@ -36,7 +36,9 @@ terminal images, and `brothumb`'s thumbnails.
   CR3 embedded JPEGs (`THMB`/`PRVW`/full) before final area resize.
   `decode_exif_thumbnail` / `decode_file_exif_thumbnail` extract and aspect-crop
   embedded JPEG/CR3 thumbnails reading at most the file head.
-- **Encode**: PNG and JPEG write (`encode_png_*`, `encode_jpeg_*`).
+- **Encode**: PNG and JPEG write (`encode_png_*`, `encode_jpeg_*`). PNG rows are
+  filtered and deflated in strips on several threads, and the same pixels make
+  the same bytes on any machine.
 - **Header probe**: `probe_dimensions_memory` reads width, height, and channels
   from a header without decoding pixels.
 - **Orientation**: EXIF orientation honored on demand via

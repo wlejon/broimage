@@ -11,6 +11,8 @@ endfunction()
 
 broimage_add_test(broimage_test_smoke           test_smoke.cpp)
 broimage_add_test(broimage_test_decode_encode   test_decode_encode.cpp)
+broimage_add_test(broimage_test_png_write       test_png_write.cpp)
+target_link_libraries(broimage_test_png_write PRIVATE stb_image)
 broimage_add_test(broimage_test_decode_bounded  test_decode_bounded.cpp)
 broimage_add_test(broimage_test_decode_ico      test_decode_ico.cpp)
 broimage_add_test(broimage_test_decode_gif      test_decode_gif.cpp)

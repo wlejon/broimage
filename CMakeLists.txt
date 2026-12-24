@@ -194,6 +194,7 @@ target_sources(broimage PRIVATE
     src/heif_yuv.cpp
     src/decode_heif.cpp
     src/encode.cpp
+    src/png_write.cpp
     src/png_text.cpp
     src/color.cpp
     src/geometric.cpp

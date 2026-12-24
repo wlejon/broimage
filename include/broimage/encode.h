@@ -6,7 +6,9 @@
 
 namespace broimage {
 
-// PNG: lossless RGBA. Stride defaults to width*channels (tightly packed).
+// PNG: lossless, 1 to 4 channels (grey, grey and alpha, RGB, RGBA). Stride
+// defaults to width*channels (tightly packed). Large pictures are written on
+// several threads; the same pixels always make the same bytes.
 bool encode_png_file(const std::string& path,
                      const uint8_t* pixels, int width, int height, int channels,
                      int stride_bytes = 0);

@@ -25,6 +25,17 @@ broimage_add_test(broimage_test_codec_registry  test_codec_registry.cpp)
 broimage_add_test(broimage_test_decode_tiff     test_decode_tiff.cpp)
 broimage_add_test(broimage_test_geotiff         test_geotiff.cpp)
 target_link_libraries(broimage_test_geotiff PRIVATE stb_image)
+broimage_add_test(broimage_test_jxl             test_jxl.cpp)
+target_include_directories(broimage_test_jxl PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+broimage_add_test(broimage_test_exr             test_exr.cpp)
+target_include_directories(broimage_test_exr PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(broimage_test_exr PRIVATE stb_image)
+broimage_add_test(broimage_test_psd             test_psd.cpp)
+broimage_add_test(broimage_test_formats         test_formats.cpp)
+broimage_add_test(broimage_test_colour          test_colour.cpp)
+broimage_add_test(broimage_test_gain_map        test_gain_map.cpp)
+broimage_add_test(broimage_test_dng             test_dng.cpp)
+target_include_directories(broimage_test_dng PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 broimage_add_test(broimage_test_exif            test_exif.cpp)
 broimage_add_test(broimage_test_heif            test_heif.cpp)
 broimage_add_test(broimage_test_heif_os         test_heif_os.cpp)
@@ -56,6 +67,9 @@ target_link_libraries(broimage_test_decode_scaled PRIVATE stb_image)
 add_executable(broimage_bench_jpeg bench_jpeg.cpp)
 target_link_libraries(broimage_bench_jpeg PRIVATE broimage stb_image)
 
+add_executable(broimage_compare_files compare_files.cpp)
+target_link_libraries(broimage_compare_files PRIVATE broimage)
+
 if(TARGET basisu_transcoder)
     broimage_add_test(broimage_test_ktx2        test_ktx2.cpp)
 endif()
@@ -77,6 +91,7 @@ if(BROIMAGE_ENABLE_API)
         test_image_api_ops.cpp
         test_image_api_paths.cpp
         test_image_api_frames.cpp
+        test_image_api_formats.cpp
         test_image_api_gate.cpp)
     target_include_directories(broimage_test_api PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/api

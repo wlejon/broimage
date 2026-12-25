@@ -35,8 +35,8 @@ void setPathResolver(std::function<std::string(const std::string&)> resolver);
 // What each entry point asks, given a path:
 ///   decodeU16, decodeF32, decodeOriented, decodeScaled, decodeExifThumbnail,
 ///   readExifOrientation, readExif, readHeifInfo, decodeThumbnail,
-///   decodeFrames, openFrames                     the path Read
-///   encodePngFile, encodeJpegFile                the path Write
+///   decodeFrames, openFrames, readExr, readPsd   the path Read
+///   encodePngFile, encodeJpegFile, encodeImageFile  the path Write
 //
 // A refusal is bronze::embed::newAccessError, thrown: an Error whose `message`
 // is the gate's sentence (named PermissionRevoked for a grant taken back),

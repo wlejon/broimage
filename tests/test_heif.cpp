@@ -185,11 +185,11 @@ void test_colour() {
         CHECK(broimage::decode_memory(file.data(), file.size(), img));
         if (!img.pixels.empty()) CHECK(near(at(img, 5, 5), 30, 160, 240));
     }
-    // 12-bit 4:2:2 limited BT.2020.
+    // 12-bit 4:2:2 limited, BT.2020's matrix over sRGB's primaries.
     {
         Mock m = yuv_of(90, 200, 120, 0.2627, 0.0593, 12, false, 9);
         m.layout = 1;
-        const Bytes file = single(m, {heifw::nclx(9, 1, 9, false)});
+        const Bytes file = single(m, {heifw::nclx(1, 13, 9, false)});
         broimage::Image img;
         CHECK(broimage::decode_memory(file.data(), file.size(), img));
         if (!img.pixels.empty()) CHECK(near(at(img, 8, 2), 90, 200, 120));

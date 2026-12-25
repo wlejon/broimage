@@ -186,6 +186,13 @@ target_sources(broimage PRIVATE
     src/webp_vp8l.cpp
     src/webp_vp8l_transforms.cpp
     src/codec.cpp
+    src/icc.cpp
+    src/jxl_icc.cpp
+    src/colour_find.cpp
+    src/gain_map.cpp
+    src/dng.cpp
+    src/lossless_jpeg.cpp
+    src/demosaic.cpp
     src/decode_tiff.cpp
     src/decode_geotiff.cpp
     src/tiff_ifd.cpp
@@ -196,6 +203,21 @@ target_sources(broimage PRIVATE
     src/heif_parse.cpp
     src/heif_yuv.cpp
     src/decode_heif.cpp
+    src/jxl_entropy.cpp
+    src/jxl_modular.cpp
+    src/jxl_header.cpp
+    src/jxl_vardct.cpp
+    src/jxl_filter.cpp
+    src/jxl_frame.cpp
+    src/decode_jxl.cpp
+    src/encode_jxl.cpp
+    src/exr_codecs.cpp
+    src/exr.cpp
+    src/decode_psd.cpp
+    src/encode_psd.cpp
+    src/decode_simple.cpp
+    src/decode_dds.cpp
+    src/encode_simple.cpp
     src/encode.cpp
     src/png_write.cpp
     src/png_text.cpp

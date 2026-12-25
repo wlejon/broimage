@@ -17,9 +17,37 @@ terminal images, and `brothumb`'s thumbnails.
 - **RGBA decode** from files or in-memory buffers: through
   `broimage`'s own decoders GIF (still, animated, and streaming frame-by-frame),
   ICO/CUR, TIFF, Canon CR3 embedded JPEGs (`THMB`, `PRVW`, full-size), WebP
-  (lossy, lossless, with alpha and animated, every pixel as `libwebp` gives it)
-  and JPEG; PNG, BMP, TGA, PSD, PIC, PNM,
-  and HDR through vendored `stb_image`.
+  (lossy, lossless, with alpha and animated, every pixel as `libwebp` gives it),
+  JPEG, JPEG XL, OpenEXR, PSD/PSB, PNM (P1 to P6, PAM, PFM), QOI and DDS; PNG,
+  BMP, TGA, PIC, and HDR through vendored `stb_image`.
+- **DNG**: the raw picture itself, Bayer or LinearRaw, 8 to 16 bits, plain or in
+  lossless JPEG, strips or tiles: levels, the camera's white balance, its
+  matrices (two illuminants, calibration, forward), exposure and crop. Floats are
+  linear light with what is above white kept; 8 and 16 bits bend it into range.
+  Not read, and so given by the file's first page: lossy JPEG, JPEG XL or Deflate
+  inside, other mosaics. Lens corrections and camera profiles' looks are not
+  applied.
+- **Gain maps**: `decode_memory_f32` gives an Ultra HDR JPEG (XMP or ISO 21496-1),
+  a HEIF with a `tmap` item and Apple's HEIC and JPEG as bright as their maps
+  make them, 1 the white of the plain picture.
+- **JPEG XL**: VarDCT and modular frames, alpha, animation, 8 to 32 bits, PQ and
+  HLG (as floats linear light, at 8 and 16 bits brought into range), a bare
+  codestream or a container. Splines are refused. `encode_jxl_memory` (`formats.h`) writes 8 or
+  16 bits without loss.
+- **OpenEXR (`exr.h`)**: `decode_exr` gives every part and channel: scanlines or
+  tiles, half, float and uint, uncompressed, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and
+  B44A; not deep pictures, nor DWAA/DWAB. `encode_exr` writes scanlines or tiles,
+  uncompressed, RLE, ZIPS or ZIP, one part or several.
+- **Photoshop (`psd.h`)**: `decode_psd` gives the merged picture and each layer:
+  its name, rectangle, blend mode, opacity, visibility, clipping, mask and
+  group, at 1, 8, 16 or 32 bits. Effects, adjustment settings, vector masks and
+  smart objects are not read; `decode_psd` gives colours as stored, the profile
+  not applied (`decode_memory` applies an RGB or gray one). `encode_psd` writes RGB
+  layers of 8 or 16 bits and makes the merged picture from them when none is
+  given (a group is blended on its own, a mode that mixes hue, saturation or
+  luminosity as normal).
+- **DDS**: the first picture at full size: BC1 to BC7, pixels with masks, RGBA
+  halves and floats.
 - **JPEG**: baseline and progressive, 8-bit, any whole-number sampling, grey,
   YCbCr, RGB, CMYK and YCCK, restart intervals; not arithmetic-coded, lossless or
   12-bit. Every pixel is as `libjpeg-turbo` gives it by default (accurate integer
@@ -47,15 +75,33 @@ terminal images, and `brothumb`'s thumbnails.
   embedded JPEG/CR3 thumbnails reading at most the file head.
 - **Encode**: PNG and JPEG write (`encode_png_*`, `encode_jpeg_*`). PNG rows are
   filtered and deflated in strips on several threads, and the same pixels make
-  the same bytes on any machine.
+  the same bytes on any machine. `formats.h` writes JPEG XL, TIFF (8, 16 bits
+  and float), Radiance HDR, PFM, QOI, BMP, TGA and PNM.
+- **From script** (`bro.image`): `encodeImage(pixels, w, h, channels, format)`
+  gives a file's bytes, or null where the format does not take such pixels, and
+  `encodeImageFile(path, pixels, w, h, channels, format?)` writes it, the format
+  the path's extension unless told. A `Uint8Array` is 8 bits, a `Uint16Array` 16,
+  a `Float32Array` linear light. `readExr(src)` gives the parts as
+  `[{ name, x, y, width, height, display, compression, channels: [{ name, type, data }] }]`
+  and `encodeExr(parts, { tile }?)` takes them. `readPsd(src, { pixels }?)` gives
+  `{ width, height, depth, pixels, layers: [{ name, kind, x, y, width, height, blend, opacity, visible, clipped, pixels, mask }] }`,
+  the lowest layer first, and `encodePsd(document)` takes it.
+- **Colour (`decode.h`)**: every decode gives sRGB, from the file's ICC profile
+  (JPEG, PNG, WebP, HEIF, JPEG XL, PSD, TIFF; matrix and curves or tables, RGB
+  or gray, and a CMYK JPEG's) or from the primaries and curve that a PNG, HEIF
+  or JPEG XL names. `decode_memory`, `decode_memory_u16` and `decode_memory_f32`
+  take a `ColorSpace` for Display P3 or Rec. 2020 instead. A profile that cannot
+  be read is as none; the CMYK profile of a PSD or TIFF and an OpenEXR's
+  chromaticities are not used.
 - **Header probe**: `probe_dimensions_memory` reads width, height, and channels
   from a header without decoding pixels.
 - **Orientation**: EXIF orientation honored on demand via
   `decode_file_oriented` (phone JPEGs load upright instead of sideways), with
   `read_exif_orientation` and `apply_exif_orientation` exposed for callers
   holding their own buffers.
-- **High-bit-depth & HDR**: 16-bit (`decode_file_u16`, TIFF included) and float
-  (`decode_file_f32`) paths for depth maps and Radiance sources.
+- **High-bit-depth & HDR**: 16-bit (`decode_file_u16`) and float
+  (`decode_file_f32`) paths for depth maps and HDR sources: PNG, Radiance, TIFF,
+  JPEG XL, OpenEXR, PSD, PNM and (floats) DDS.
 
 ### HEIF: AVIF and HEIC (`heif.h`)
 
@@ -83,7 +129,7 @@ A HEIF container reader written from ISO/IEC 23008-12, MIAF, and the AVIF spec:
 - **Bounded and animated decode**: `decode_memory_bounded` reads dimensions and
   frame count from headers and refuses input exceeding caller-set `DecodeLimits`
   before decoding anything (for untrusted bytes). Decodes every frame of an
-  animated GIF, plus TIFF and ICO alongside `stb` formats.
+  animated GIF, WebP or JPEG XL, and the one picture of any other format.
 - **KTX2**: `transcode_ktx2` turns a `.ktx2` (ETC1S/BasisLZ or UASTC, optionally
   Zstd-supercompressed) into RGBA8 or BC1/3/4/5/7 mips via a vendored
   transcode-only slice of `basis_universal`.

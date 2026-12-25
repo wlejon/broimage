@@ -11,7 +11,14 @@
 #include "decode_gif.h"
 #include "decode_webp.h"
 #include "decode_heif.h"
+#include "decode_exr.h"
+#include "decode_jxl.h"
+#include "decode_psd.h"
+#include "decode_simple.h"
+#include "dng.h"
 #include "heif_parse.h"
+#include "colour_find.h"
+#include "gain_map.h"
 
 #include "broimage/codec.h"
 #include "file_bytes.h"
@@ -168,9 +175,16 @@ const OwnDecoder kOwn[] = {
     {detail::cr3_sniff, cr3_probe, cr3_decode8, nullptr, nullptr},
     {detail::heif_sniff, detail::heif_probe, heif_decode8, nullptr, nullptr},
     {detail::is_ico, ico_probe, ico_decode, nullptr, nullptr},
+    {detail::dng_sniff, detail::dng_probe, detail::dng_decode, detail::dng_decode_u16, detail::dng_decode_f32},
     {detail::is_tiff, tiff_probe, tiff_decode8, tiff_decode16, tiff_decode32f},
     {detail::is_gif, gif_probe, gif_decode8, nullptr, nullptr},
     {detail::is_webp, detail::webp_probe, detail::webp_decode, nullptr, nullptr},
+    {detail::jxl_sniff, detail::jxl_probe, detail::jxl_decode, detail::jxl_decode_u16, detail::jxl_decode_f32},
+    {detail::exr_sniff, detail::exr_probe, detail::exr_decode, detail::exr_decode_u16, detail::exr_decode_f32},
+    {detail::psd_sniff, detail::psd_probe, detail::psd_decode, detail::psd_decode_u16, detail::psd_decode_f32},
+    {detail::pnm_sniff, detail::pnm_probe, detail::pnm_decode, detail::pnm_decode_u16, detail::pnm_decode_f32},
+    {detail::qoi_sniff, detail::qoi_probe, detail::qoi_decode, nullptr, nullptr},
+    {detail::dds_sniff, detail::dds_probe, detail::dds_decode, nullptr, detail::dds_decode_f32},
 };
 
 const OwnDecoder* own_decoder(const uint8_t* data, std::size_t size) {
@@ -192,6 +206,9 @@ bool fail_decode(Img& out, std::string* error, const std::string& own_why, const
     if constexpr (std::is_same_v<Img, Image>) out.channels = 0;
     return false;
 }
+
+bool decode_raw(const uint8_t* data, std::size_t size, Image& out, std::string* error);
+bool decode_raw(const uint8_t* data, std::size_t size, ImageU16& out, std::string* error);
 
 void mirror_h_inplace(Image& img) {
     const int w = img.width, h = img.height, c = img.channels;
@@ -283,8 +300,21 @@ bool decode_file(const std::string& path, Image& out, std::string* error) {
     return decode_memory(bytes.data(), bytes.size(), out, error);
 }
 
-bool decode_memory(const uint8_t* data, std::size_t size, Image& out,
-                   std::string* error) {
+bool decode_memory(const uint8_t* data, std::size_t size, Image& out, std::string* error) {
+    return decode_memory(data, size, ColorSpace::Srgb, out, error);
+}
+
+bool decode_memory(const uint8_t* data, std::size_t size, ColorSpace space, Image& out, std::string* error) {
+    if (jpeg_sniff(data, size) && !find_registered_codec(data, size) && detail::jpeg_in_space(data, size, 8, space, out, nullptr)) return true;
+    if (!decode_raw(data, size, out, error)) return false;
+    detail::to_space(data, size, space, out);
+    return true;
+}
+
+namespace {
+
+/// In the file's own colours.
+bool decode_raw(const uint8_t* data, std::size_t size, Image& out, std::string* error) {
     std::string own_why;
     if (const Codec* reg = find_registered_codec(data, size)) {
         if (reg->decode(data, size, out, &own_why) && !out.pixels.empty()) {
@@ -310,6 +340,8 @@ bool decode_memory(const uint8_t* data, std::size_t size, Image& out,
     stbi_image_free(pixels);
     return true;
 }
+
+} // namespace
 
 bool probe_dimensions_memory(const uint8_t* data, std::size_t size,
                              int* width, int* height, int* channels) {
@@ -339,8 +371,19 @@ bool decode_file_u16(const std::string& path, ImageU16& out, std::string* error)
     return decode_memory_u16(bytes.data(), bytes.size(), out, error);
 }
 
-bool decode_memory_u16(const uint8_t* data, std::size_t size, ImageU16& out,
-                       std::string* error) {
+bool decode_memory_u16(const uint8_t* data, std::size_t size, ImageU16& out, std::string* error) {
+    return decode_memory_u16(data, size, ColorSpace::Srgb, out, error);
+}
+
+bool decode_memory_u16(const uint8_t* data, std::size_t size, ColorSpace space, ImageU16& out, std::string* error) {
+    if (!decode_raw(data, size, out, error)) return false;
+    detail::to_space(data, size, space, out);
+    return true;
+}
+
+namespace {
+
+bool decode_raw(const uint8_t* data, std::size_t size, ImageU16& out, std::string* error) {
     std::string own_why;
     if (const OwnDecoder* own = own_decoder(data, size); own && own->decode16) {
         if (own->decode16(data, size, out, &own_why)) return true;
@@ -356,6 +399,27 @@ bool decode_memory_u16(const uint8_t* data, std::size_t size, ImageU16& out,
     return true;
 }
 
+/// Numbers under a curve, and so not a file of floats, as linear light in the space.
+bool light_of(const uint8_t* data, std::size_t size, const detail::Colour& from, ColorSpace space, ImageF32& out) {
+    detail::ColourTransform t;
+    if ((!t.make(from, space) || t.inputs() == 4) && !t.make(detail::Colour{}, space)) return false;
+    const auto give = [&](const auto& img) {
+        out.width = img.width;
+        out.height = img.height;
+        out.channels = 4;
+        out.pixels.resize(img.pixels.size());
+        t.run(img.pixels.data(), out.pixels.data(), std::size_t(img.width), std::size_t(img.height));
+        return true;
+    };
+    const OwnDecoder* own = own_decoder(data, size);
+    ImageU16 deep;
+    if ((!own || own->decode16) && decode_raw(data, size, deep, nullptr)) return give(deep);
+    Image plain;
+    return decode_raw(data, size, plain, nullptr) && plain.channels == 4 && give(plain);
+}
+
+} // namespace
+
 bool decode_file_f32(const std::string& path, ImageF32& out, std::string* error) {
     std::vector<uint8_t> bytes;
     if (!detail::read_file_bytes(path, bytes)) {
@@ -366,11 +430,53 @@ bool decode_file_f32(const std::string& path, ImageF32& out, std::string* error)
     return decode_memory_f32(bytes.data(), bytes.size(), out, error);
 }
 
-bool decode_memory_f32(const uint8_t* data, std::size_t size, ImageF32& out,
-                       std::string* error) {
+bool decode_memory_f32(const uint8_t* data, std::size_t size, ImageF32& out, std::string* error) {
+    return decode_memory_f32(data, size, ColorSpace::Srgb, out, error);
+}
+
+namespace {
+bool decode_light(const uint8_t* data, std::size_t size, ColorSpace space, ImageF32& out, std::string* error);
+}
+
+bool decode_memory_f32(const uint8_t* data, std::size_t size, ColorSpace space, ImageF32& out, std::string* error) {
+    if (detail::GainMap map; !find_registered_codec(data, size) && detail::find_gain_map(data, size, map)) {
+        // In the picture's own primaries, where the map was made.
+        const detail::Colour from = detail::find_colour(data, size);
+        detail::ColourTransform t;
+        ColorSpace own = ColorSpace::Srgb;
+        if (from.coded && from.xy[0] == 0.708) own = ColorSpace::Rec2020;
+        else if (!from.plain() && t.make(from, ColorSpace::DisplayP3) && t.same()) own = ColorSpace::DisplayP3;
+        if (decode_light(data, size, own, out, nullptr)) {
+            detail::apply_gain_map(map, out);
+            detail::Colour in;
+            in.coded = in.primaries(own == ColorSpace::Srgb ? 1 : own == ColorSpace::DisplayP3 ? 12 : 9);
+            if (own != space && t.make(in, space)) t.linear(out.pixels.data(), std::size_t(out.width), std::size_t(out.height));
+            return true;
+        }
+    }
+    return decode_light(data, size, space, out, error);
+}
+
+namespace {
+
+bool decode_light(const uint8_t* data, std::size_t size, ColorSpace space, ImageF32& out, std::string* error) {
     std::string own_why;
-    if (const OwnDecoder* own = own_decoder(data, size); own && own->decode32f) {
-        if (own->decode32f(data, size, out, &own_why)) return true;
+    const detail::Colour from = detail::find_colour(data, size);
+    const OwnDecoder* own = own_decoder(data, size);
+    // Linear light already, in the file's primaries.
+    const auto moved = [&] {
+        detail::ColourTransform t;
+        if ((!from.plain() || space != ColorSpace::Srgb) && (t.make(from, space) || t.make(detail::Colour{}, space)) && !t.same())
+            t.linear(out.pixels.data(), std::size_t(out.width), std::size_t(out.height));
+        return true;
+    };
+    if (own && own->decode32f) {
+        const bool tiff = own->sniff == detail::is_tiff;
+        const bool deep_psd = own->sniff == detail::psd_sniff && size > 23 && data[23] == 32;
+        if (!tiff && !deep_psd && !from.icc.empty() && light_of(data, size, from, space, out)) return true;
+        if (own->decode32f(data, size, out, &own_why)) return tiff || moved();
+    } else if (data && fits_int(size) && !stbi_is_hdr_from_memory(data, int(size)) && light_of(data, size, from, space, out)) {
+        return true;
     }
     if (!data || !fits_int(size)) return fail_decode(out, error, own_why, "no data");
     int w = 0, h = 0, channels = 0;
@@ -380,8 +486,10 @@ bool decode_memory_f32(const uint8_t* data, std::size_t size, ImageF32& out,
     out.width = w; out.height = h; out.channels = 4;
     out.pixels.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
     stbi_image_free(pixels);
-    return true;
+    return moved();
 }
+
+} // namespace
 
 bool decode_file_oriented(const std::string& path, Image& out,
                           std::string* error) {

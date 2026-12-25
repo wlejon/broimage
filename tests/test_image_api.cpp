@@ -34,6 +34,9 @@ void broimageTestOpsSurface();
 // tests/test_image_api_frames.cpp — decodeFrames / openFrames on a GIF.
 void broimageTestFrames();
 
+// tests/test_image_api_formats.cpp — encodeImage, readExr / encodeExr, readPsd / encodePsd.
+void broimageTestFormats();
+
 // tests/test_image_api_gate.cpp — path entry points ask the host's access gate.
 void broimageTestAccessGate();
 
@@ -289,6 +292,7 @@ int main() {
     broimageTestOpsSurface();
     broimageTestPathResolver();
     broimageTestFrames();
+    broimageTestFormats();
     broimageTestAccessGate();
 
     // Test HostClass install, re-install, alias, and branded unwrap under GC stress

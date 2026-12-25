@@ -10,10 +10,17 @@
 
 namespace broimage {
 
-// Decode an image file into an RGBA8 buffer: PNG, BMP, TGA, PSD, PIC, PNM and HDR via stb_image;
-// JPEG, WebP and GIF (an animation's first frame), ICO/CUR, TIFF and HEIF
+// The primaries and white (D65) of what a decode gives, and the curve its 8
+// and 16 bit numbers are under: sRGB's, sRGB's again, BT.2020's own.
+enum class ColorSpace { Srgb, DisplayP3, Rec2020 };
+
+// Decode an image file into an RGBA8 buffer: PNG, BMP, TGA, PIC and HDR via stb_image;
+// JPEG, WebP, GIF and JPEG XL (an animation's first frame), ICO/CUR, TIFF, OpenEXR
+// (exr.h), PSD (its merged picture; psd.h has the layers), PNM with PAM and PFM, QOI,
+// DDS (BC1 to BC7 and plain pixels, the first picture) and HEIF
 // (AVIF through a host's AV1 decoder, HEIC through the OS: heif.h) by
-// broimage's own decoders; a Canon CR3 as its embedded full-size JPEG (the
+// broimage's own decoders; a DNG's raw picture (Bayer or LinearRaw, plain or in
+// lossless JPEG; src/dng.h); a Canon CR3 as its embedded full-size JPEG (the
 // RAW data itself is not decoded); and whatever the host registered (codec.h: bro
 // adds SVG), tried first. TIFF reads page 0: uncompressed, LZW (+ horizontal
 // predictor), Deflate, PackBits and JPEG compression; 1/2/4/8/16-bit
@@ -51,8 +58,8 @@ bool probe_dimensions_memory(const uint8_t* data, std::size_t size,
 // For untrusted input whose size the caller must cap before paying for it (a
 // terminal decoding what a program sent): the dimensions, the frame count
 // and so the decoded size are read from the headers first, and nothing is
-// decoded when they exceed the limits. Every frame of an animated GIF (or a
-// registered animated format, codec.h) is decoded, composed onto the canvas,
+// decoded when they exceed the limits. Every frame of an animated GIF, WebP or
+// JPEG XL (or a registered animated format, codec.h) is decoded, composed onto the canvas,
 // a frame at a time; any other format yields its one frame. Every format decode_memory reads is read here,
 // TIFF included (what chafa sends as an iTerm2 inline image); a TIFF's
 // size comes from its first IFD before any strip or tile is decompressed.
@@ -87,8 +94,10 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
 //
 // 16-bit and float decode for formats that carry more than 8 bits per channel
 // — most importantly 16-bit PNGs (depth maps, masks for diffusion) and Radiance
-// .hdr / .pic files. stb_image supports both: stbi_load_16 / stbi_loadf. The
-// channel count is forced to 4 to match decode_file's RGBA convention.
+// .hdr / .pic files, which stb_image reads (stbi_load_16 / stbi_loadf), and TIFF,
+// JPEG XL, OpenEXR, PSD and PNM, which broimage does (DDS as floats only). The
+// channel count is forced to 4 to match decode_file's RGBA convention. Floats
+// are linear light, but for a TIFF's, which are as stored.
 //
 // On failure the output `pixels`/`width`/`height` are cleared and the error
 // reason (if non-null) is set; there is no 1-pixel fallback for these — the
@@ -110,6 +119,11 @@ struct ImageF32 {
     bool empty() const { return pixels.empty(); }
 };
 
+// A picture with a gain map (an Ultra HDR JPEG, by its XMP or ISO 21496-1; a
+// HEIF or AVIF with a `tmap` item; Apple's, in HEIC and JPEG) decodes to floats
+// as bright as the map can make it, 1 still the white of the picture without
+// it, which is what the 8 and 16 bit decodes give. One whose main picture is
+// the bright one, with a map to darken it, is given as that is.
 bool decode_file_u16(const std::string& path, ImageU16& out,
                      std::string* error = nullptr);
 bool decode_memory_u16(const uint8_t* data, std::size_t size, ImageU16& out,
@@ -118,6 +132,22 @@ bool decode_memory_u16(const uint8_t* data, std::size_t size, ImageU16& out,
 bool decode_file_f32(const std::string& path, ImageF32& out,
                      std::string* error = nullptr);
 bool decode_memory_f32(const uint8_t* data, std::size_t size, ImageF32& out,
+                       std::string* error = nullptr);
+
+// ----- Colour ----------------------------------------------------------------
+//
+// Every decode gives sRGB, whatever the file is in: an ICC profile (of a JPEG,
+// PNG, WebP, HEIF, JPEG XL, PSD or TIFF; by matrix and curves or by tables,
+// RGB or gray, and a CMYK JPEG's), or the primaries and curve a PNG, HEIF or
+// JPEG XL names. A profile that cannot be read is as none. These give the
+// wider spaces instead, which keep the colours sRGB cuts off. Floats are
+// linear light in the space's primaries, and only a TIFF's stay as stored.
+// An OpenEXR's own chromaticities are not looked at.
+bool decode_memory(const uint8_t* data, std::size_t size, ColorSpace space, Image& out,
+                   std::string* error = nullptr);
+bool decode_memory_u16(const uint8_t* data, std::size_t size, ColorSpace space, ImageU16& out,
+                       std::string* error = nullptr);
+bool decode_memory_f32(const uint8_t* data, std::size_t size, ColorSpace space, ImageF32& out,
                        std::string* error = nullptr);
 
 // ----- EXIF orientation ------------------------------------------------------

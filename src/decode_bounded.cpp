@@ -4,12 +4,18 @@
 #include "broimage/decode.h"
 #include "broimage/codec.h"
 
+#include "colour_find.h"
 #include "decode_gif.h"
 #include "decode_webp.h"
 #include "decode_ico.h"
 #include "decode_jpeg.h"
 #include "decode_tiff.h"
 #include "decode_heif.h"
+#include "decode_exr.h"
+#include "decode_jxl.h"
+#include "decode_psd.h"
+#include "decode_simple.h"
+#include "dng.h"
 #include "heif_parse.h"
 
 #include <stb_image.h>
@@ -79,6 +85,9 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         frames = detail::gif_open(data, size, nullptr, &why);
     else if (detail::webp_is_animated(data, size))
         frames = detail::webp_open(data, size, nullptr, &why);
+    else if (detail::jxl_is_animated(data, size))
+        frames = detail::jxl_open(data, size, nullptr, &why);
+    if (!(reg && reg->open_frames)) frames = detail::in_srgb(std::move(frames), data, size);
     if (frames) {
         const int count = frames->frame_count();
         if (count <= 0) {
@@ -97,7 +106,8 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         }
         return true;
     }
-    if (detail::is_gif(data, size) || detail::webp_is_animated(data, size) || (reg && reg->open_frames)) {
+    if (detail::is_gif(data, size) || detail::webp_is_animated(data, size) || detail::jxl_is_animated(data, size) ||
+        (reg && reg->open_frames)) {
         fail(error, why.empty() ? "the animation could not be read" : why.c_str(), out);
         return false;
     }
@@ -129,6 +139,7 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
             fail(error, why.c_str(), out);
             return false;
         }
+        detail::to_space(data, size, ColorSpace::Srgb, img);
         out.width = img.width;
         out.height = img.height;
         out.frames.resize(1);
@@ -150,6 +161,39 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         }
         if (img.width <= 0 || img.height <= 0 || !within(uint64_t(img.width), uint64_t(img.height), 1))
             return false;
+        detail::to_space(data, size, ColorSpace::Srgb, img);
+        out.width = img.width;
+        out.height = img.height;
+        out.frames.resize(1);
+        out.frames[0].rgba = std::move(img.pixels);
+        return true;
+    }
+
+    // Those whose probe tells the size a decode gives.
+    struct Sized {
+        bool (*sniff)(const uint8_t*, std::size_t);
+        bool (*probe)(const uint8_t*, std::size_t, int&, int&, int&);
+        bool (*decode)(const uint8_t*, std::size_t, Image&, std::string*);
+    };
+    static constexpr Sized kSized[] = {
+        {detail::dng_sniff, detail::dng_probe, detail::dng_decode},
+        {detail::jxl_sniff, detail::jxl_probe, detail::jxl_decode}, {detail::exr_sniff, detail::exr_probe, detail::exr_decode},
+        {detail::psd_sniff, detail::psd_probe, detail::psd_decode}, {detail::pnm_sniff, detail::pnm_probe, detail::pnm_decode},
+        {detail::qoi_sniff, detail::qoi_probe, detail::qoi_decode}, {detail::dds_sniff, detail::dds_probe, detail::dds_decode}};
+    for (const Sized& s : kSized) {
+        if (!s.sniff(data, size)) continue;
+        int w = 0, h = 0, c = 0;
+        if (!s.probe(data, size, w, h, c)) {
+            fail(error, "the image's size could not be read", out);
+            return false;
+        }
+        if (!within(uint64_t(w), uint64_t(h), 1)) return false;
+        Image img;
+        if (!s.decode(data, size, img, &why)) {
+            fail(error, why.empty() ? "decode failed" : why.c_str(), out);
+            return false;
+        }
+        detail::to_space(data, size, ColorSpace::Srgb, img);
         out.width = img.width;
         out.height = img.height;
         out.frames.resize(1);
@@ -164,13 +208,17 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
             return false;
         }
         if (!within(l.width, l.height, 1)) return false;
-        out.frames.resize(1);
-        if (!detail::tiff_decode(data, size, l, out.frames[0].rgba, &why)) {
+        Image img;
+        if (!detail::tiff_decode(data, size, l, img.pixels, &why)) {
             fail(error, why.c_str(), out);
             return false;
         }
-        out.width = int(l.width);
-        out.height = int(l.height);
+        out.width = img.width = int(l.width);
+        out.height = img.height = int(l.height);
+        img.channels = 4;
+        detail::to_space(data, size, ColorSpace::Srgb, img);
+        out.frames.resize(1);
+        out.frames[0].rgba = std::move(img.pixels);
         return true;
     }
 
@@ -178,7 +226,7 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         if (!within(uint64_t(jw), uint64_t(jh), 1)) return false;
         Image img;
         std::string why;
-        if (detail::jpeg_decode(data, size, 8, img, &why)) {
+        if (detail::jpeg_in_space(data, size, 8, ColorSpace::Srgb, img, &why)) {
             out.width = img.width;
             out.height = img.height;
             out.frames.resize(1);
@@ -215,11 +263,15 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         fail(error, stbi_failure_reason() ? stbi_failure_reason() : "decode failed", out);
         return false;
     }
-    out.width = w;
-    out.height = h;
-    out.frames.resize(1);
-    out.frames[0].rgba.assign(px, px + frame_bytes);
+    Image img;
+    out.width = img.width = w;
+    out.height = img.height = h;
+    img.channels = 4;
+    img.pixels.assign(px, px + frame_bytes);
     stbi_image_free(px);
+    detail::to_space(data, size, ColorSpace::Srgb, img);
+    out.frames.resize(1);
+    out.frames[0].rgba = std::move(img.pixels);
     return true;
 }
 

@@ -43,10 +43,10 @@
 // BT.709, then highlights rolled off on the largest channel (so hue holds):
 // identity up to 75% of SDR white, an extended-Reinhard shoulder above it
 // that reaches 1.0 at the content's peak (`clli` max CLL, else 1000 nits);
-// then sRGB-encoded. SDR white lands near 240 of 255. SDR content is not
-// colour-managed: its values are taken as sRGB, as every other format
-// broimage reads (ICC profiles are reported, not applied). On macOS a HEIC
-// is drawn into sRGB by ColorSync (so a P3 photo is converted there).
+// then sRGB-encoded. SDR white lands near 240 of 255. SDR content is
+// converted from its ICC profile, or its nclx primaries and curve, as every
+// format is (decode.h). On macOS a HEIC is drawn into sRGB by ColorSync, so
+// its wider colours are cut off there whatever space is asked for.
 //
 // imir: the HEIF 2022 revision's `mode` — 0 mirrors top to bottom, 1 left
 // to right (WIC, libavif and Chrome read it so).

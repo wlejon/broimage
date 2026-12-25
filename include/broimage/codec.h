@@ -84,13 +84,18 @@ const Codec* find_registered_codec(const uint8_t* data, std::size_t size);
 // Whether a codec of this name ("svg") is registered.
 bool has_registered_codec(const char* name);
 
-// The frames of `bytes`: an animated GIF, an animated WebP or a registered
+// The frames of `bytes`: an animated GIF, WebP or JPEG XL, or a registered
 // animated format frame by frame, any other image as one frame. Null when
 // nothing decodes it (`error` says why). Cheap: it reads the headers and
 // allocates the canvas; frames decode in next().
 std::unique_ptr<FrameDecoder> open_frames(SharedBytes bytes, std::string* error = nullptr);
 std::unique_ptr<FrameDecoder> open_frames(const uint8_t* data, std::size_t size,
                                           std::string* error = nullptr);
+
+// Whether `data` is a GIF, or a WebP or JPEG XL that says it is animated,
+// from its header: what is worth open_frames() rather than decode_memory().
+// Registered codecs are not asked.
+bool is_animated(const uint8_t* data, std::size_t size);
 
 // Every frame at once, bounded: decoding stops (and `truncated` is set)
 // before a frame that would pass `max_frames` or `max_bytes` (RGBA8 of the

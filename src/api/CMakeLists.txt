@@ -4,6 +4,7 @@ add_library(broimage_api STATIC
     native_image_decode.cpp
     native_image_frames.cpp
     native_image_heif.cpp
+    native_image_formats.cpp
     native_image_geometry.cpp
     native_image_align.cpp
     native_image_sharpness.cpp

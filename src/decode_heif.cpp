@@ -549,6 +549,51 @@ bool heif_decode(const uint8_t* data, std::size_t size, Image& out, std::string*
     return render_image(f, primary->id, out, why);
 }
 
+bool heif_gain_map(const uint8_t* data, std::size_t size, Image& map, std::vector<uint8_t>& iso) {
+    HeifFile f;
+    iso.clear();
+    if (!heif_parse(data, size, f) || !f.primary) return false;
+    const HeifItem* it = nullptr;
+    for (const HeifItem& i : f.items) {
+        if (!fourcc_is(i.type, "tmap")) continue;
+        const auto of = f.refs_from(i.id, "dimg");
+        // A version, and then what ISO 21496-1 lays down.
+        if (of.size() != 2 || of[0] != f.primary || !f.item_data(i, iso) || iso.size() < 6 || iso[0]) continue;
+        iso.erase(iso.begin());
+        it = f.item(of[1]);
+        break;
+    }
+    if (!it) {
+        iso.clear();
+        for (const uint32_t id : f.refs_to(f.primary, "auxl")) {
+            const HeifItem* a = f.item(id);
+            const HeifProp* p = a ? f.prop(*a, "auxC") : nullptr;
+            std::string kind;
+            if (p && read_auxc(*p, kind) && kind == "urn:com:apple:photo:2020:aux:hdrgainmap") it = a;
+        }
+    }
+    if (!it) return false;
+    if (!coded_hevc(coding_of(f, *it))) return render_image(f, it->id, map, nullptr);
+    const auto one = [&](const HeifItem& i, Image& out) {
+        std::vector<uint8_t> single;
+        return single_item_file(f, i, single) && decode_os(single.data(), single.size(), f, &i, out, nullptr) && out.channels == 4;
+    };
+    if (!fourcc_is(it->type, "grid")) return one(*it, map);
+    Grid g;
+    const auto tiles = f.refs_from(it->id, "dimg");
+    if (!read_grid(f, *it, g, nullptr) || tiles.size() != std::size_t(g.rows) * std::size_t(g.columns) || !alloc_canvas(map, g.width, g.height, nullptr)) return false;
+    for (std::size_t i = 0; i < tiles.size(); ++i) {
+        const HeifItem* t = f.item(tiles[i]);
+        Image px;
+        if (!t || fourcc_is(t->type, "grid") || !one(*t, px)) return false;
+        const int64_t x0 = int64_t(i % std::size_t(g.columns)) * px.width, y0 = int64_t(i / std::size_t(g.columns)) * px.height;
+        const int64_t wide = std::min<int64_t>(px.width, map.width - x0);
+        for (int64_t y = 0; wide > 0 && y < px.height && y0 + y < map.height; ++y)
+            std::memcpy(&map.pixels[std::size_t((y0 + y) * map.width + x0) * 4], &px.pixels[std::size_t(y * px.width) * 4], std::size_t(wide) * 4);
+    }
+    return true;
+}
+
 bool heif_probe(const uint8_t* data, std::size_t size, int& width, int& height, int& channels) {
     HeifFile f;
     if (!heif_parse(data, size, f)) return false;
@@ -571,6 +616,35 @@ bool heif_probe(const uint8_t* data, std::size_t size, int& width, int& height, 
     height = h;
     channels = alpha_of(f, primary->id) ? 4 : 3;
     return true;
+}
+
+Colour heif_colour(const uint8_t* data, std::size_t size) {
+    HeifFile f;
+    if (!heif_parse(data, size, f)) return {};
+    const HeifItem* it = f.primary ? f.item(f.primary) : nullptr;
+    if (!it) return {};
+#ifdef __APPLE__
+    if (coded_hevc(coding_of(f, *it))) return {};  // ColorSync has made it sRGB
+#endif
+    // A grid without colours of its own has its first tile's.
+    if (fourcc_is(it->type, "grid") && !f.prop(*it, "colr"))
+        if (const auto tiles = f.refs_from(it->id, "dimg"); !tiles.empty() && f.item(tiles[0])) it = f.item(tiles[0]);
+    Colour out;
+    for (const auto& pr : it->props) {
+        if (pr.index == 0 || pr.index > f.props.size() || !fourcc_is(f.props[pr.index - 1].type, "colr")) continue;
+        const HeifProp& p = f.props[pr.index - 1];
+        HeifNclx n;
+        const uint8_t* icc = nullptr;
+        std::size_t icc_n = 0;
+        if (read_nclx(p, n)) {
+            if (is_hdr_transfer(n.transfer)) return {};  // toned down to sRGB as it was decoded
+            out.coded = n.primaries != 1 && out.primaries(n.primaries);
+            out.transfer = n.transfer;
+        } else if (read_icc(p, icc, icc_n)) {
+            out.icc.assign(icc, icc + icc_n);
+        }
+    }
+    return out;
 }
 
 ExifOrientation heif_orientation(const uint8_t* data, std::size_t size) {
@@ -757,7 +831,9 @@ bool can_decode(std::string_view type, std::string* why) {
             {"pgm", "image/x-portable-graymap"}, {"tif", "image/tiff"}, {"tiff", "image/tiff"},
             {"ico", "image/x-icon"}, {"cur", "image/x-icon"}, {"webp", "image/webp"}, {"svg", "image/svg+xml"},
             {"avif", "image/avif"}, {"heic", "image/heic"}, {"heif", "image/heif"}, {"hif", "image/heif"},
-            {"cr3", "image/x-canon-cr3"},
+            {"cr3", "image/x-canon-cr3"}, {"jxl", "image/jxl"}, {"exr", "image/x-exr"}, {"psb", "image/vnd.adobe.photoshop"},
+            {"pbm", "image/x-portable-bitmap"}, {"pam", "image/x-portable-anymap"}, {"pfm", "image/x-portable-floatmap"},
+            {"qoi", "image/qoi"}, {"dds", "image/vnd-ms.dds"}, {"dng", "image/x-adobe-dng"},
         };
         std::string mime;
         for (const auto& [e, m] : kExt)
@@ -771,6 +847,9 @@ bool can_decode(std::string_view type, std::string* why) {
                                      "image/x-portable-anymap", "image/x-portable-pixmap",
                                      "image/x-portable-graymap", "image/tiff", "image/x-icon",
                                      "image/vnd.microsoft.icon",
+                                     "image/jxl", "image/x-exr", "image/aces", "image/x-portable-bitmap",
+                                     "image/x-portable-floatmap", "image/qoi", "image/vnd-ms.dds", "image/vnd.ms-dds",
+                                     "image/x-adobe-dng", "image/dng",
                                      "image/webp", "image/x-canon-cr3"};  // its embedded JPEGs
     for (const char* b : kBuiltIn)
         if (t == b) return true;

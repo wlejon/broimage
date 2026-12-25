@@ -435,6 +435,7 @@ void installDecodeOnto(Value imageObj) {
     b.def("readGeoTiffInfo", 1, imageReadGeoTiffInfo);
     b.def("decodeGeoTiff", 2, imageDecodeGeoTiff);
     installHeifOnto(b.get());
+    installFormatsOnto(b.get());
 }
 
 } // namespace broimage::api

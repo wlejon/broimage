@@ -67,7 +67,8 @@ std::vector<double> numbers(const std::string& xmp, const std::string& name) {
         if (xmp[p] == '=') {
             p = xmp.find_first_of("\"'", p);
             if (p == std::string::npos) break;
-            end = xmp.find(xmp[p++], p);
+            const char quote = xmp[p++];
+            end = xmp.find(quote, p);
         } else if (xmp[p] == '>') {
             ++p;
             end = xmp.find("</" + name, p);

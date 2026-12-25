@@ -157,7 +157,7 @@ Plane to_real(const Channel& c, const Depth& d) {
 void read_global(Bits& b, Work& w, const Kept& kept, std::vector<Patch>& patches) {
     const FrameHeader& f = w.f;
     if (f.patches()) patches = read_patches(b, w, kept);
-    need(!f.splines(), "JPEG XL: splines are not read");
+    if (f.splines()) w.splines = read_splines(b, w.l.w, w.l.h);
     if (f.noise()) for (auto& v : w.noise) v = float(b.read(10)) / 1024;
     if (!b.flag())
         for (auto& s : w.lf_step) {
@@ -343,6 +343,7 @@ Planes decode_frame(const ImageHeader& image, const FrameHeader& f, const std::v
     for (std::size_t i = 0; i < image.extra.size(); ++i)
         out[3 + i] = upsample(to_real(w.modular.ch[extra_from + i], image.extra[i].depth), f.extra_up[i] / f.up, w.l.w, w.l.h, image);
     for (const Patch& p : patches) blend(out, *kept.frames[p.frame].planes, p.place, p.colour, p.extra, image);
+    if (f.splines()) draw_splines(out, w.splines, w.base_x, w.base_b);
     if (f.up > 1) for (auto& p : out) p = upsample(p, f.up, f.w, f.h, image);
     if (f.noise()) add_noise(out, w, kept);
     if (plain) *plain = std::make_shared<const Planes>(out);

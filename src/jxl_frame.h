@@ -52,6 +52,15 @@ struct HfPass {
 
 constexpr int kQuantTables = 17;
 
+struct Spline {
+    std::vector<std::array<float, 2>> points;
+    std::array<std::array<int32_t, 32>, 4> series{};  // X, Y, B and width along it, as stored
+};
+struct Splines {
+    int32_t adjust = 0;  // of the quantiser
+    std::vector<Spline> all;
+};
+
 struct Work {
     Work(const ImageHeader& image_header, const FrameHeader& frame_header)
         : image(image_header), f(frame_header), l(layout_of(frame_header)) {}
@@ -61,6 +70,7 @@ struct Work {
 
     std::array<float, 3> lf_step{1 / 4096.f, 1 / 512.f, 1 / 256.f};
     std::array<float, 8> noise{};
+    Splines splines;
     Tree tree;
     Channels modular;
     Transforms transforms;
@@ -104,6 +114,17 @@ void read_hf_global(Bits& b, Work& w);
 void fill_steps(Work& w);
 /// One group, all its passes: a Bits for each, left after the lossy part.
 void read_hf_group(std::vector<Bits>& passes, Work& w, uint32_t group);
+
+/// What the writer needs of the plain 8x8 transform: its order, its quantiser
+/// steps as they are by default (three channels of 64), and a coefficient's context.
+const std::vector<uint32_t>& plain_order();
+std::vector<float> plain_steps();
+uint32_t plain_context(uint32_t left, uint32_t k);
+
+// jxl_spline.cpp
+
+Splines read_splines(Bits& b, uint32_t w, uint32_t h);
+void draw_splines(Planes& px, const Splines& splines, float base_x, float base_b);
 
 // jxl_filter.cpp
 void gaborish(std::array<Plane, 3>& px, const FrameHeader& f);

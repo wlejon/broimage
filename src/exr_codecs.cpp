@@ -218,8 +218,11 @@ uint16_t from_log(uint16_t h) {
 
 } // namespace
 
-bool exr_rle(const uint8_t* src, std::size_t n, uint8_t* dst, std::size_t size) {
-    std::vector<uint8_t> t;
+bool exr_unhuffman(const uint8_t* src, std::size_t n, std::vector<uint16_t>& out) { return unhuffman(src, n, out); }
+void exr_interleave(const ExrChunk& chunk, const uint8_t* whole, uint8_t* dst) { interleave(chunk, whole, dst); }
+
+bool exr_unrun(const uint8_t* src, std::size_t n, std::vector<uint8_t>& t, std::size_t size) {
+    t.clear();
     t.reserve(size);
     for (std::size_t i = 0; i < n;) {
         const int run = int8_t(src[i++]);
@@ -234,7 +237,12 @@ bool exr_rle(const uint8_t* src, std::size_t n, uint8_t* dst, std::size_t size) 
             t.insert(t.end(), count, src[i++]);
         }
     }
-    if (t.size() != size) return false;
+    return t.size() == size;
+}
+
+bool exr_rle(const uint8_t* src, std::size_t n, uint8_t* dst, std::size_t size) {
+    std::vector<uint8_t> t;
+    if (!exr_unrun(src, n, t, size)) return false;
     restore(t, dst);
     return true;
 }

@@ -2,6 +2,7 @@
 
 #include "broimage/codec.h"
 
+#include "apng.h"
 #include "colour_find.h"
 #include "decode_gif.h"
 #include "decode_jxl.h"
@@ -90,7 +91,8 @@ bool has_registered_codec(const char* name) {
 }
 
 bool is_animated(const uint8_t* data, std::size_t size) {
-    return data && size && (detail::is_gif(data, size) || detail::webp_is_animated(data, size) || detail::jxl_is_animated(data, size));
+    return data && size && (detail::is_gif(data, size) || detail::webp_is_animated(data, size) || detail::jxl_is_animated(data, size) ||
+                             detail::apng_is_animated(data, size));
 }
 
 std::unique_ptr<FrameDecoder> open_frames(SharedBytes bytes, std::string* error) {
@@ -112,6 +114,9 @@ std::unique_ptr<FrameDecoder> open_frames(SharedBytes bytes, std::string* error)
     }
     if (detail::jxl_is_animated(d, n)) {
         if (auto dec = detail::jxl_open(d, n, bytes, &why)) return detail::in_srgb(std::move(dec), d, n);
+    }
+    if (detail::apng_is_animated(d, n)) {
+        if (auto dec = detail::apng_open(d, n, bytes, &why)) return detail::in_srgb(std::move(dec), d, n);
     }
     Image first;
     std::string still_why;

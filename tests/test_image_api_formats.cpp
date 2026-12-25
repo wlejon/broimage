@@ -47,6 +47,8 @@ void broimageTestFormats() {
             if (exr[0].display.x !== 3 || exr[0].display.width !== 2) return 'EXR window';
             if (exr[0].channels[0].type !== 'float' || exr[0].channels[0].data[1] !== 7 || exr[0].channels[1].data[0] !== 4) return 'EXR channels';
             if (exr[1].channels[0].type !== 'half' || exr[1].channels[0].data[0] !== 2) return 'EXR second part';
+            const sizes = image.readExr(image.encodeExr(parts, { tile: 16 }), { levels: true });
+            if (sizes.length !== 2 || sizes[1].part !== 1 || sizes[1].levelX !== 0 || sizes[1].levelY !== 0 || sizes[1].channels[0].data[0] !== 2) return 'EXR levels';
             if (image.readExr(rgb) !== null) return 'EXR junk';
             if (!threw(() => image.encodeExr([{ width: 1, height: 1, channels: [] }]))) return 'EXR without channels';
 

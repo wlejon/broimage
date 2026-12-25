@@ -18,6 +18,8 @@ namespace broimage {
 /// JPEG XL, lossless: 1 (gray), 3 or 4 channels.
 bool encode_jxl_memory(std::vector<uint8_t>& out, const uint8_t* pixels, int width, int height, int channels, int stride = 0);
 bool encode_jxl_memory(std::vector<uint8_t>& out, const uint16_t* pixels, int width, int height, int channels, int stride = 0);
+/// JPEG XL, lossy, `quality` 0 to 100: the same channels, alpha kept exactly.
+bool encode_jxl_lossy_memory(std::vector<uint8_t>& out, const uint8_t* pixels, int width, int height, int channels, int quality, int stride = 0);
 
 /// TIFF, Deflate with the horizontal predictor (none for floats): 1, 2, 3 or
 /// 4 channels, a second or fourth one straight alpha.

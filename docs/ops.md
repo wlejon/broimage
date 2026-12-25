@@ -30,13 +30,14 @@ terminal images, and `brothumb`'s thumbnails.
 - **Gain maps**: `decode_memory_f32` gives an Ultra HDR JPEG (XMP or ISO 21496-1),
   a HEIF with a `tmap` item and Apple's HEIC and JPEG as bright as their maps
   make them, 1 the white of the plain picture.
-- **JPEG XL**: VarDCT and modular frames, alpha, animation, 8 to 32 bits, PQ and
+- **JPEG XL**: VarDCT and modular frames, alpha, animation, splines, 8 to 32 bits, PQ and
   HLG (as floats linear light, at 8 and 16 bits brought into range), a bare
-  codestream or a container. Splines are refused. `encode_jxl_memory` (`formats.h`) writes 8 or
+  codestream or a container. `encode_jxl_memory` (`formats.h`) writes 8 or
   16 bits without loss.
 - **OpenEXR (`exr.h`)**: `decode_exr` gives every part and channel: scanlines or
-  tiles, half, float and uint, uncompressed, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and
-  B44A; not deep pictures, nor DWAA/DWAB. `encode_exr` writes scanlines or tiles,
+  tiles, half, float and uint, uncompressed, RLE, ZIPS, ZIP, PIZ, PXR24, B44,
+  B44A, DWAA and DWAB; not deep pictures. `decode_exr_levels` gives the smaller
+  sizes of mipmapped and ripmapped tiles too. `encode_exr` writes scanlines or tiles,
   uncompressed, RLE, ZIPS or ZIP, one part or several.
 - **Photoshop (`psd.h`)**: `decode_psd` gives the merged picture and each layer:
   its name, rectangle, blend mode, opacity, visibility, clipping, mask and
@@ -76,14 +77,33 @@ terminal images, and `brothumb`'s thumbnails.
 - **Encode**: PNG and JPEG write (`encode_png_*`, `encode_jpeg_*`). PNG rows are
   filtered and deflated in strips on several threads, and the same pixels make
   the same bytes on any machine. `formats.h` writes JPEG XL, TIFF (8, 16 bits
-  and float), Radiance HDR, PFM, QOI, BMP, TGA and PNM.
+  and float), Radiance HDR, PFM, QOI, BMP, TGA and PNM. `webp.h` writes WebP
+  without loss or lossy, and `animation.h` animated PNG and WebP, each frame only
+  where it changed.
+- **Small files**: `encode_jpeg_small` (`jpeg_write.h`) chooses coefficients by
+  what they cost, makes its own prefix codes and writes progressive scans where
+  those are smaller. `encode_png_small` (`png_small.h`) tries gray, palette and
+  fewer bits, seven ways of filtering, and matches chosen by cost.
+  `optimize_image` (`optimize.h`) gives, smallest first, a JPEG, WebP, JPEG XL
+  and PNG that differ from the original by no more than is allowed;
+  AVIF needs an encoder given by the host. `encode_jxl_lossy_memory` (`formats.h`)
+  writes JPEG XL in blocks of 8x8, 8 bits a channel, alpha without loss. The
+  difference is `VisibleDifference` (`visible.h`), a measure of broimage's own,
+  not fitted to viewers' judgments and not comparable with other measures.
 - **From script** (`bro.image`): `encodeImage(pixels, w, h, channels, format)`
   gives a file's bytes, or null where the format does not take such pixels, and
   `encodeImageFile(path, pixels, w, h, channels, format?)` writes it, the format
   the path's extension unless told. A `Uint8Array` is 8 bits, a `Uint16Array` 16,
   a `Float32Array` linear light. `readExr(src)` gives the parts as
   `[{ name, x, y, width, height, display, compression, channels: [{ name, type, data }] }]`
-  and `encodeExr(parts, { tile }?)` takes them. `readPsd(src, { pixels }?)` gives
+  (with `{ levels: true }` every size of each, and its `part`, `levelX` and
+  `levelY`) and `encodeExr(parts, { tile }?)` takes them.
+  `encodeSmall(pixels, w, h, channels, format, { quality, fullColour }?)` writes a
+  small `'jpeg'`, `'png'`, `'webp'` or `'jxl'`, the last two without loss unless a
+  quality is told; `optimizeImage(pixels, w, h, channels, { seen, formats }?)`
+  gives `[{ format, quality, fullColour, seen, bytes }]`, the smallest first; and
+  `encodeAnimation({ width, height, frames: [{ pixels, delay }], loopCount }, format)`
+  a `'png'` or `'webp'`. `readPsd(src, { pixels }?)` gives
   `{ width, height, depth, pixels, layers: [{ name, kind, x, y, width, height, blend, opacity, visible, clipped, pixels, mask }] }`,
   the lowest layer first, and `encodePsd(document)` takes it.
 - **Colour (`decode.h`)**: every decode gives sRGB, from the file's ICC profile
@@ -129,7 +149,7 @@ A HEIF container reader written from ISO/IEC 23008-12, MIAF, and the AVIF spec:
 - **Bounded and animated decode**: `decode_memory_bounded` reads dimensions and
   frame count from headers and refuses input exceeding caller-set `DecodeLimits`
   before decoding anything (for untrusted bytes). Decodes every frame of an
-  animated GIF, WebP or JPEG XL, and the one picture of any other format.
+  animated GIF, WebP, JPEG XL or PNG, and the one picture of any other format.
 - **KTX2**: `transcode_ktx2` turns a `.ktx2` (ETC1S/BasisLZ or UASTC, optionally
   Zstd-supercompressed) into RGBA8 or BC1/3/4/5/7 mips via a vendored
   transcode-only slice of `basis_universal`.

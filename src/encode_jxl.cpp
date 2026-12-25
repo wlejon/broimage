@@ -4,160 +4,20 @@
 
 #include "broimage/formats.h"
 
+#include "jxl_write.h"
 #include "parallel.h"
 
 #include <algorithm>
 #include <array>
-#include <bit>
-#include <functional>
-#include <queue>
 #include <utility>
 
 namespace broimage {
 
 namespace {
 
+using namespace detail::jxl_out;
+
 constexpr uint32_t kGroup = 1024;  // the largest there is
-constexpr std::size_t kTokens = 96;
-using Counts = std::array<uint64_t, kTokens>;
-
-class Writer {
-public:
-    void put(uint64_t v, int n) {
-        for (; n > 16; n -= 16, v >>= 16) some(v & 0xFFFF, 16);
-        some(v & ((1u << n) - 1), n);
-    }
-    void flag(bool v) { put(v, 1); }
-    /// One of a U32's four ways: which, then its bits.
-    void u32(int which, uint32_t v = 0, int bits = 0) {
-        put(uint32_t(which), 2);
-        put(v, bits);
-    }
-    std::vector<uint8_t>& aligned() {
-        if (have_) some(0, 8 - have_);
-        return bytes_;
-    }
-
-private:
-    void some(uint64_t v, int n) {
-        buf_ |= uint32_t(v) << have_;
-        for (have_ += n; have_ >= 8; have_ -= 8, buf_ >>= 8) bytes_.push_back(uint8_t(buf_));
-    }
-    std::vector<uint8_t> bytes_;
-    uint32_t buf_ = 0;
-    int have_ = 0;
-};
-
-int log_up(uint32_t v) { return v <= 1 ? 0 : std::bit_width(v - 1); }
-
-// ---- Prefix codes -----------------------------------------------------------
-
-struct Prefix {
-    std::array<uint8_t, kTokens> length{};
-    std::array<uint16_t, kTokens> code{};
-    void put(Writer& w, std::size_t symbol) const { w.put(code[symbol], length[symbol]); }
-};
-
-/// Huffman's lengths, none over `most`: where one would be, the rare symbols are taken for less rare.
-Prefix prefix_for(const Counts& counts, int most) {
-    Prefix p;
-    for (uint64_t least = 1;; least *= 2) {
-        using Item = std::pair<uint64_t, uint32_t>;
-        std::priority_queue<Item, std::vector<Item>, std::greater<>> heap;
-        std::vector<uint32_t> up(kTokens * 2, 0);
-        for (uint32_t i = 0; i < kTokens; ++i) if (counts[i]) heap.push({std::max(counts[i], least), i});
-        if (heap.size() < 2) return p;
-        uint32_t next = kTokens;
-        while (heap.size() > 1) {
-            const Item a = heap.top();
-            heap.pop();
-            const Item b = heap.top();
-            heap.pop();
-            up[a.second] = up[b.second] = next;
-            heap.push({a.first + b.first, next++});
-        }
-        int longest = 0;
-        for (uint32_t i = 0; i < kTokens; ++i) {
-            if (!counts[i]) continue;
-            int n = 0;
-            for (uint32_t at = i; at != next - 1; at = up[at]) ++n;
-            p.length[i] = uint8_t(std::min(n, 255));
-            longest = std::max(longest, n);
-        }
-        if (longest <= most) break;
-    }
-    uint32_t code = 0;
-    for (int l = 1; l <= most; ++l, code <<= 1)
-        for (std::size_t i = 0; i < kTokens; ++i)
-            if (p.length[i] == l) {
-                uint32_t turned = 0;
-                for (int k = 0; k < l; ++k) turned |= (code >> k & 1) << (l - 1 - k);
-                p.code[i] = uint16_t(turned);
-                ++code;
-            }
-    return p;
-}
-
-uint32_t alphabet(const Counts& counts) {
-    uint32_t n = kTokens;
-    while (n > 1 && !counts[n - 1]) --n;
-    return n;
-}
-
-void write_alphabet(Writer& w, uint32_t size) {
-    const uint32_t v = size - 1;
-    w.flag(v != 0);
-    if (!v) return;
-    const int n = std::bit_width(v) - 1;
-    w.put(uint32_t(n), 4);
-    w.put(v - (1u << n), n);
-}
-
-/// The code itself, as Brotli stores one.
-Prefix write_prefix(Writer& w, const Counts& counts) {
-    const uint32_t size = alphabet(counts);
-    const Prefix p = prefix_for(counts, 15);
-    if (size == 1) return p;
-    if (std::none_of(p.length.begin(), p.length.end(), [](uint8_t l) { return l != 0; })) {  // one symbol, of no bits
-        w.put(1, 2);
-        w.put(0, 2);
-        w.put(size - 1, log_up(size));
-        return p;
-    }
-    Counts used{};
-    int space = 32768;
-    for (uint32_t i = 0; i < size && space; ++i) {
-        ++used[p.length[i]];
-        if (p.length[i]) space -= 32768 >> p.length[i];
-    }
-    Prefix outer = prefix_for(used, 5);
-    const bool one = std::count_if(used.begin(), used.end(), [](uint64_t c) { return c != 0; }) == 1;
-    static constexpr uint8_t kOrder[18] = {1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-    static constexpr uint8_t kBits[6] = {0, 7, 3, 2, 1, 15}, kLength[6] = {2, 4, 3, 2, 2, 4};
-    w.put(0, 2);
-    int left = 32;
-    for (std::size_t i = 0; i < 18 && left > 0; ++i) {
-        const uint8_t l = one && used[kOrder[i]] ? uint8_t(1) : outer.length[kOrder[i]];
-        w.put(kBits[l], kLength[l]);
-        if (l) left -= 32 >> l;
-    }
-    space = 32768;
-    for (uint32_t i = 0; i < size && space; ++i) {
-        outer.put(w, p.length[i]);
-        if (p.length[i]) space -= 32768 >> p.length[i];
-    }
-    return p;
-}
-
-// ---- The picture ------------------------------------------------------------
-
-struct Token { uint32_t symbol, rest; int bits; };
-Token token_of(int32_t v) {
-    const uint32_t u = v < 0 ? ~(uint32_t(v) << 1) : uint32_t(v) << 1;
-    if (u < 16) return {u, 0, 0};
-    const int n = std::bit_width(u) - 1;
-    return {16 + (uint32_t(n - 4) << 2) + (u >> (n - 2) & 3), u & ((1u << (n - 2)) - 1), n - 2};
-}
 
 struct Pixels {
     uint32_t w = 0, h = 0;
@@ -172,7 +32,7 @@ struct Pixels {
                 const int32_t *row = ch[c].data() + std::size_t(y0 + y) * w + x0, *up = y ? row - w : nullptr;
                 for (uint32_t x = 0; x < gw; ++x) {
                     const int32_t a = x ? row[x - 1] : up ? up[0] : 0, b = up ? up[x] : a, d = x && up ? up[x - 1] : a;
-                    each(c, token_of(row[x] - std::clamp(a + b - d, std::min(a, b), std::max(a, b))));
+                    each(c, token_of(packed_sign(row[x] - std::clamp(a + b - d, std::min(a, b), std::max(a, b)))));
                 }
             }
     }
@@ -200,22 +60,12 @@ void write_tree(Writer& w, uint32_t channels) {
 }
 
 void write_header(Writer& w, const Pixels& im, int bits, uint32_t channels) {
-    w.put(0x0AFF, 16);
-    const auto side = [&](uint32_t v) {
-        static constexpr int kBits[4] = {9, 13, 18, 30};
-        int way = 0;
-        while ((v - 1) >> kBits[way]) ++way;
-        w.u32(way, v - 1, kBits[way]);
-    };
+    write_size(w, im.w, im.h);
     const auto depth = [&] {
         w.flag(false);
         if (bits == 8) w.u32(0);
         else w.u32(3, uint32_t(bits - 1), 6);
     };
-    w.flag(false);
-    side(im.h);
-    w.put(0, 3);
-    side(im.w);
     w.flag(false);  // not all as usual
     w.flag(false);  // upright, still
     depth();
@@ -314,11 +164,7 @@ bool encode(std::vector<uint8_t>& out, const T* pixels, int width, int height, i
         for (uint32_t c = 0; c < nc; ++c) global.put(c, bits);
     }
     global.flag(true);
-    for (uint32_t c = 0; c < nc; ++c) {  // small numbers whole; larger as their size, two bits and the rest
-        global.put(4, 4);
-        global.put(2, 3);
-        global.put(0, 2);
-    }
+    for (uint32_t c = 0; c < nc; ++c) write_split(global);
     for (uint32_t c = nc; c-- > 0;) write_alphabet(global, alphabet(counts[c]));
     std::vector<Prefix> codes(nc);
     for (uint32_t c = nc; c-- > 0;) codes[c] = write_prefix(global, counts[c]);
@@ -356,19 +202,7 @@ bool encode(std::vector<uint8_t>& out, const T* pixels, int width, int height, i
             parts[first + g] = std::move(w.aligned());
         });
     }
-    head.flag(false);  // in order
-    head.aligned();
-    for (const auto& p : parts) {
-        const std::size_t n = p.size();
-        if (n >= std::size_t(4211712) + (1u << 30)) return false;
-        if (n < 1024) head.u32(0, uint32_t(n), 10);
-        else if (n < 17408) head.u32(1, uint32_t(n - 1024), 14);
-        else if (n < 4211712) head.u32(2, uint32_t(n - 17408), 22);
-        else head.u32(3, uint32_t(n - 4211712), 30);
-    }
-    out = std::move(head.aligned());
-    for (const auto& p : parts) out.insert(out.end(), p.begin(), p.end());
-    return true;
+    return write_parts(head, parts, out);
 }
 
 } // namespace

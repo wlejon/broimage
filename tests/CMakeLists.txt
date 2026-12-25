@@ -36,6 +36,17 @@ broimage_add_test(broimage_test_colour          test_colour.cpp)
 broimage_add_test(broimage_test_gain_map        test_gain_map.cpp)
 broimage_add_test(broimage_test_dng             test_dng.cpp)
 target_include_directories(broimage_test_dng PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+broimage_add_test(broimage_test_animation       test_animation.cpp)
+broimage_add_test(broimage_test_jpeg_write      test_jpeg_write.cpp)
+broimage_add_test(broimage_test_png_small       test_png_small.cpp)
+broimage_add_test(broimage_test_webp_lossy      test_webp_lossy.cpp)
+broimage_add_test(broimage_test_optimize        test_optimize.cpp)
+broimage_add_test(broimage_test_jxl_lossy       test_jxl_lossy.cpp)
+broimage_add_test(broimage_test_exr_dwa         test_exr_dwa.cpp)
+target_include_directories(broimage_test_exr_dwa PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(broimage_test_exr_dwa PRIVATE stb_image)
+broimage_add_test(broimage_test_jxl_splines     test_jxl_splines.cpp)
+target_include_directories(broimage_test_jxl_splines PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 broimage_add_test(broimage_test_exif            test_exif.cpp)
 broimage_add_test(broimage_test_heif            test_heif.cpp)
 broimage_add_test(broimage_test_heif_os         test_heif_os.cpp)
@@ -92,6 +103,7 @@ if(BROIMAGE_ENABLE_API)
         test_image_api_paths.cpp
         test_image_api_frames.cpp
         test_image_api_formats.cpp
+        test_image_api_small.cpp
         test_image_api_gate.cpp)
     target_include_directories(broimage_test_api PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/api

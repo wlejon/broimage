@@ -825,7 +825,7 @@ bool can_decode(std::string_view type, std::string* why) {
     if (t.find('/') == std::string::npos) {
         if (!t.empty() && t[0] == '.') t.erase(0, 1);
         static const std::pair<const char*, const char*> kExt[] = {
-            {"png", "image/png"},   {"jpg", "image/jpeg"},   {"jpeg", "image/jpeg"}, {"jpe", "image/jpeg"},
+            {"png", "image/png"},   {"apng", "image/apng"},  {"jpg", "image/jpeg"},   {"jpeg", "image/jpeg"}, {"jpe", "image/jpeg"},
             {"gif", "image/gif"},   {"bmp", "image/bmp"},    {"tga", "image/x-tga"}, {"psd", "image/vnd.adobe.photoshop"},
             {"hdr", "image/vnd.radiance"}, {"pnm", "image/x-portable-anymap"}, {"ppm", "image/x-portable-pixmap"},
             {"pgm", "image/x-portable-graymap"}, {"tif", "image/tiff"}, {"tiff", "image/tiff"},
@@ -841,7 +841,7 @@ bool can_decode(std::string_view type, std::string* why) {
         if (mime.empty()) return false;
         t = mime;
     }
-    static const char* kBuiltIn[] = {"image/png", "image/jpeg", "image/pjpeg", "image/gif", "image/bmp",
+    static const char* kBuiltIn[] = {"image/png", "image/apng", "image/jpeg", "image/pjpeg", "image/gif", "image/bmp",
                                      "image/x-bmp", "image/x-ms-bmp", "image/x-tga", "image/tga",
                                      "image/vnd.adobe.photoshop", "image/vnd.radiance",
                                      "image/x-portable-anymap", "image/x-portable-pixmap",

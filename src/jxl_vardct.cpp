@@ -480,6 +480,10 @@ Rect lf_rect(const Layout& l, uint32_t group) {
 
 } // namespace
 
+const std::vector<uint32_t>& plain_order() { return usual_order(0); }
+std::vector<float> plain_steps() { return steps_of(usual_recipe(0), kTableSide[0]); }
+uint32_t plain_context(uint32_t left, uint32_t k) { return zeros_context(left, k, 1, 0); }
+
 void read_vardct_global(Bits& b, Work& w) {
     w.global_scale = b.u32({11, 1}, {11, 2049}, {12, 4097}, {16, 8193});
     w.quant_lf = b.u32(is(16), {5, 1}, {8, 1}, {16, 1});

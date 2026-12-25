@@ -70,13 +70,17 @@ struct Part {
     ExrPart out;
     std::vector<Sampling> sampling;
     bool tiled = false, deep = false;
-    uint32_t tile_w = 0, tile_h = 0, levels = 0;
+    uint32_t tile_w = 0, tile_h = 0;
+    uint32_t levels = 0;          // 0 one, 1 halved both ways at once, 2 each way by itself
+    bool up = false;              // halves rounded up
+    uint32_t level_x = 0, level_y = 0, place = 0;  // which this is, and of which part of the file
     int64_t chunks = -1;  // as told
     std::vector<uint64_t> offsets;
     uint32_t lines() const {
         switch (out.compression) {
         case ExrCompression::Zip: case ExrCompression::Pxr24: return 16;
-        case ExrCompression::Piz: case ExrCompression::B44: case ExrCompression::B44a: return 32;
+        case ExrCompression::Piz: case ExrCompression::B44: case ExrCompression::B44a: case ExrCompression::Dwaa: return 32;
+        case ExrCompression::Dwab: return 256;
         default: return 1;
         }
     }
@@ -123,7 +127,7 @@ bool read_header(In& in, Part& p, bool single_tiled) {
             }
         } else if (name == "compression") {
             const uint8_t k = v.u8();
-            need(k < 8, k < 10 ? "OpenEXR: DWA compression is not read" : "OpenEXR: an unknown compression");
+            need(k < 10, "OpenEXR: an unknown compression");
             p.out.compression = ExrCompression(k);
         } else if (name == "dataWindow" || name == "displayWindow") {
             int32_t w[4];
@@ -143,7 +147,9 @@ bool read_header(In& in, Part& p, bool single_tiled) {
         } else if (name == "tiles") {
             p.tile_w = v.u32();
             p.tile_h = v.u32();
-            p.levels = v.u8() & 15;
+            const uint8_t mode = v.u8();
+            p.levels = mode & 15;
+            p.up = mode >> 4 == 1;
         } else if (name == "name" && type == "string") {
             p.out.name.assign(reinterpret_cast<const char*>(v.data()), size);
         } else if (name == "type" && type == "string") {
@@ -197,7 +203,7 @@ void read_chunk(const uint8_t* d, std::size_t n, bool many, std::size_t part_ind
     int64_t x0 = p.out.x, y0 = p.out.y, w = p.out.width, h;
     if (p.tiled) {
         const uint32_t tx = uint32_t(index % p.across()), ty = uint32_t(index / p.across());
-        need(in.u32() == tx && in.u32() == ty && in.u32() == 0 && in.u32() == 0, "OpenEXR: a tile out of its place");
+        need(in.u32() == tx && in.u32() == ty && in.u32() == p.level_x && in.u32() == p.level_y, "OpenEXR: a tile out of its place");
         x0 += int64_t(tx) * p.tile_w;
         y0 += int64_t(ty) * p.tile_h;
         w = std::min<int64_t>(p.tile_w, p.out.x + int64_t(p.out.width) - x0);
@@ -222,6 +228,7 @@ void read_chunk(const uint8_t* d, std::size_t n, bool many, std::size_t part_ind
         s.h = samples(y0, h, p.sampling[i].y);
         s.every = p.sampling[i].y;
         s.perceptual = p.sampling[i].perceptual;
+        s.name = p.out.channels[i].name;
         size += std::size_t(s.w) * s.h * (s.type == 1 ? 2 : 4);
         c.channels.push_back(s);
     }
@@ -235,6 +242,7 @@ void read_chunk(const uint8_t* d, std::size_t n, bool many, std::size_t part_ind
         case ExrCompression::Zips: case ExrCompression::Zip: ok = detail::exr_zip(src, stored, raw.data(), size); break;
         case ExrCompression::Piz: ok = detail::exr_piz(src, stored, c, raw.data(), size); break;
         case ExrCompression::Pxr24: ok = detail::exr_pxr24(src, stored, c, raw.data(), size); break;
+        case ExrCompression::Dwaa: case ExrCompression::Dwab: ok = detail::exr_dwa(src, stored, c, raw.data(), size); break;
         default: ok = detail::exr_b44(src, stored, c, raw.data(), size); break;
         }
         need(ok, "OpenEXR: a chunk that does not decompress");
@@ -269,26 +277,58 @@ void spread(ExrPart& p, std::vector<float>& v, const Sampling& s) {
     }
 }
 
-/// The parts asked for (`only` the first with colours, or all).
-std::vector<Part> read_file(const uint8_t* d, std::size_t n, bool only_first) {
+/// The sizes a tiled part is there in, the full one first, in the order of the file's table.
+std::vector<Part> levels_of(const Part& p) {
+    need(p.levels <= 2, "OpenEXR: broken tiles");
+    if (!p.levels) return {p};
+    const auto size = [&](int whole, uint32_t level) {
+        return int(std::max<int64_t>(1, (int64_t(whole) + (p.up ? (int64_t(1) << level) - 1 : 0)) >> level));
+    };
+    const auto count = [&](int side) {
+        uint32_t c = 1;
+        while (int64_t(1) << c <= side) ++c;
+        return p.up && (int64_t(1) << (c - 1)) < side ? c + 1 : c;
+    };
+    const uint32_t x = count(p.levels == 1 ? std::max(p.out.width, p.out.height) : p.out.width), y = p.levels == 1 ? 1 : count(p.out.height);
+    std::vector<Part> out;
+    for (uint32_t j = 0; j < y; ++j)
+        for (uint32_t i = 0; i < x; ++i) {
+            Part& l = out.emplace_back(p);
+            l.level_x = i;
+            l.level_y = p.levels == 1 ? i : j;
+            l.out.width = size(p.out.width, l.level_x);
+            l.out.height = size(p.out.height, l.level_y);
+        }
+    return out;
+}
+
+/// The parts asked for (only the first, or all), at full size or in every size they are there in.
+std::vector<Part> read_file(const uint8_t* d, std::size_t n, bool only_first, bool levels = false) {
     In in(d, n);
     bool many = false;
-    std::vector<Part> parts = read_headers(in, many);
+    const std::vector<Part> headers = read_headers(in, many);
+    std::vector<Part> parts;
     uint64_t total = 0;
-    for (std::size_t i = 0; i < parts.size(); ++i) {
-        Part& p = parts[i];
-        need(!p.deep, "OpenEXR: deep pictures are not read");
-        const uint64_t chunks = uint64_t(p.across()) * p.down(), told = many ? uint64_t(std::max<int64_t>(0, p.chunks)) : chunks;
+    for (std::size_t i = 0; i < headers.size(); ++i) {
+        need(!headers[i].deep, "OpenEXR: deep pictures are not read");
+        std::vector<Part> sizes = levels && headers[i].tiled ? levels_of(headers[i]) : std::vector<Part>{headers[i]};
+        uint64_t chunks = 0;
+        for (const Part& p : sizes) chunks += uint64_t(p.across()) * p.down();
+        const uint64_t told = many ? uint64_t(std::max<int64_t>(0, headers[i].chunks)) : chunks;
         need(told >= chunks && told <= n / 8, kShort);
         const std::size_t table = in.at;
         in.take(std::size_t(told) * 8);
         In t(d, in.at);
         t.at = table;
-        for (uint64_t k = 0; k < chunks; ++k) p.offsets.push_back(t.u64());
-        if (!only_first || !i) total += uint64_t(p.out.width) * uint64_t(p.out.height) * p.out.channels.size();
-        need(total <= 1u << 26 || (total <= uint64_t(1) << 30 && total <= uint64_t(n) * 1024), "OpenEXR: larger than is read");
+        if (only_first && i) continue;
+        for (Part& p : sizes) {
+            p.place = uint32_t(i);
+            for (uint64_t k = uint64_t(p.across()) * p.down(); k; --k) p.offsets.push_back(t.u64());
+            total += uint64_t(p.out.width) * uint64_t(p.out.height) * p.out.channels.size();
+            need(total <= 1u << 26 || (total <= uint64_t(1) << 30 && total <= uint64_t(n) * 1024), "OpenEXR: larger than is read");
+            parts.push_back(std::move(p));
+        }
     }
-    if (only_first) parts.resize(1);
     for (std::size_t i = 0; i < parts.size(); ++i) {
         Part& p = parts[i];
         for (auto& c : p.out.channels) c.data.assign(std::size_t(p.out.width) * std::size_t(p.out.height), 0.f);
@@ -297,7 +337,7 @@ std::vector<Part> read_file(const uint8_t* d, std::size_t n, bool only_first) {
         detail::on_threads(p.offsets.size(), [&](std::size_t k) {
             if (why || !p.offsets[k]) return;  // a file cut short has no place for what is missing
             try {
-                read_chunk(d, n, many, i, p, k);
+                read_chunk(d, n, many, p.place, p, k);
                 any = true;
             } catch (const Broken& e) {
                 why = e.why;
@@ -430,6 +470,15 @@ bool decode_exr(const uint8_t* data, std::size_t size, std::vector<ExrPart>& out
     return guarded(error, [&] {
         std::vector<Part> parts = read_file(data, size, false);
         for (Part& p : parts) out.push_back(std::move(p.out));
+    });
+}
+
+bool decode_exr_levels(const uint8_t* data, std::size_t size, std::vector<ExrLevel>& out, std::string* error) {
+    out.clear();
+    if (!data) return false;
+    return guarded(error, [&] {
+        std::vector<Part> parts = read_file(data, size, false, true);
+        for (Part& p : parts) out.push_back({int(p.place), int(p.level_x), int(p.level_y), std::move(p.out)});
     });
 }
 

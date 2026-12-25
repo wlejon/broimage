@@ -1,8 +1,8 @@
 #pragma once
 // Internal: JPEG XL (ISO/IEC 18181), bare or in its container: lossy and
 // lossless, animated, with alpha, of any depth. Its orientation is applied,
-// as the format asks. Splines, and the JPEG that a recompressed one could be
-// turned back into, are not read.
+// as the format asks. The JPEG that a recompressed one could be turned back
+// into is not made.
 //
 // Pixels are straight RGBA in the primaries jxl_colour tells. At 8 and 16 bits
 // they are under sRGB's curve, or the profile's; a picture brighter than its

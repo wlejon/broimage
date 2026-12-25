@@ -4,6 +4,7 @@
 #include "broimage/decode.h"
 #include "broimage/codec.h"
 
+#include "apng.h"
 #include "colour_find.h"
 #include "decode_gif.h"
 #include "decode_webp.h"
@@ -87,6 +88,8 @@ bool decode_memory_bounded(const uint8_t* data, std::size_t size, const DecodeLi
         frames = detail::webp_open(data, size, nullptr, &why);
     else if (detail::jxl_is_animated(data, size))
         frames = detail::jxl_open(data, size, nullptr, &why);
+    else if (detail::apng_is_animated(data, size))
+        frames = detail::apng_open(data, size, nullptr, &why);  // where it cannot, the PNG's own picture follows below
     if (!(reg && reg->open_frames)) frames = detail::in_srgb(std::move(frames), data, size);
     if (frames) {
         const int count = frames->frame_count();

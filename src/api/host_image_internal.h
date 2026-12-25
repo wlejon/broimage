@@ -352,6 +352,8 @@ void installDecodeOnto(Value imageObj);
 void installHeifOnto(Value imageObj);
 // encodeImage / encodeImageFile, readExr / encodeExr, readPsd / encodePsd (native_image_formats.cpp).
 void installFormatsOnto(Value imageObj);
+// encodeSmall / optimizeImage / encodeAnimation (native_image_small.cpp).
+void installSmallOnto(Value imageObj);
 // Animation frames: decodeFrames / openFrames (native_image_frames.cpp).
 void installFramesOnto(Value imageObj);
 void installGeometryOnto(Value imageObj);

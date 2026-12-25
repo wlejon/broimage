@@ -3,7 +3,7 @@
 //   encodeImage(pixels, w, h, channels, format)          -> Uint8Array or null
 //   encodeImageFile(path, pixels, w, h, channels, format?) -> true; the format
 //                                                           is the path's extension
-//   readExr(src)                 -> [part], or null
+//   readExr(src, { levels }?)    -> [part], or null
 //   encodeExr(parts, { tile }?)  -> Uint8Array
 //   readPsd(src, { pixels }?)    -> document, or null
 //   encodePsd(document)          -> Uint8Array
@@ -17,6 +17,7 @@
 #include <broimage/exr.h>
 #include <broimage/formats.h>
 #include <broimage/psd.h>
+#include <broimage/webp.h>
 
 #include <algorithm>
 #include <cctype>
@@ -26,6 +27,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace broimage::api {
@@ -82,6 +84,7 @@ bool encodeAs(const std::string& f, std::vector<uint8_t>& out, const T* p, int w
         if (f == "pnm" || f == "ppm" || f == "pgm" || f == "pam") return encode_pnm_memory(out, p, w, h, c);
     }
     if constexpr (std::is_same_v<T, uint8_t>) {
+        if (f == "webp") return encode_webp_memory(out, p, w, h, c);
         if (f == "qoi") return encode_qoi_memory(out, p, w, h, c);
         if (f == "bmp") return encode_bmp_memory(out, p, w, h, c);
         if (f == "tga") return encode_tga_memory(out, p, w, h, c);
@@ -93,7 +96,7 @@ bool encodeAs(const std::string& f, std::vector<uint8_t>& out, const T* p, int w
 bool encodeArgs(std::span<const Value> a, size_t first, const char* who, std::string format, std::vector<uint8_t>& out) {
     for (char& c : format) c = char(std::tolower(static_cast<unsigned char>(c)));
     if (!format.empty() && format[0] == '.') format.erase(0, 1);
-    static constexpr const char* kKnown[] = {"tif", "tiff", "exr", "hdr", "pfm", "jxl", "pnm", "ppm", "pgm", "pam", "qoi", "bmp", "tga"};
+    static constexpr const char* kKnown[] = {"tif", "tiff", "exr", "hdr", "pfm", "jxl", "pnm", "ppm", "pgm", "pam", "qoi", "bmp", "tga", "webp"};
     if (std::none_of(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return format == k; })) {
         ev::throwTypeError(std::string(who) + ": unknown format '" + format + "'");
         return false;
@@ -138,17 +141,30 @@ Value imageEncodeImageFile(Value, std::span<const Value> a) {
 // ---- OpenEXR ----------------------------------------------------------------
 
 constexpr const char* kExrTypes[] = {"uint", "half", "float"};
-constexpr const char* kExrCompressions[] = {"none", "rle", "zips", "zip", "piz", "pxr24", "b44", "b44a"};
+constexpr const char* kExrCompressions[] = {"none", "rle", "zips", "zip", "piz", "pxr24", "b44", "b44a", "dwaa", "dwab"};
 
 Value imageReadExr(Value, std::span<const Value> args) {
-    if (args.empty()) return ev::throwTypeError("readExr(pathOrBytes)");
+    if (args.empty()) return ev::throwTypeError("readExr(pathOrBytes, { levels }?)");
     std::vector<uint8_t> bytes;
+    ev::Persistent opts(args.size() > 1 ? args[1] : ev::undefined());
     if (!sourceBytes(args[0], "readExr", bytes)) return ev::undefined();
-    std::vector<ExrPart> parts;
-    if (!decode_exr(bytes.data(), bytes.size(), parts)) return ev::null();
-    return hostArrayOf(parts.size(), [&](size_t i) -> Value {
-        ExrPart& p = parts[i];
+    const bool levels = ev::isObject(opts.get()) && flagOf(opts.get(), "levels", false);
+    std::vector<ExrLevel> found;
+    if (levels) {
+        if (!decode_exr_levels(bytes.data(), bytes.size(), found)) return ev::null();
+    } else {
+        std::vector<ExrPart> parts;
+        if (!decode_exr(bytes.data(), bytes.size(), parts)) return ev::null();
+        for (ExrPart& p : parts) found.push_back({int(found.size()), 0, 0, std::move(p)});
+    }
+    return hostArrayOf(found.size(), [&](size_t i) -> Value {
+        ExrPart& p = found[i].picture;
         ObjectBuilder o;
+        if (levels) {
+            o.set("part", double(found[i].part));
+            o.set("levelX", double(found[i].x));
+            o.set("levelY", double(found[i].y));
+        }
         o.set("name", p.name);
         o.set("x", double(p.x));
         o.set("y", double(p.y));

@@ -60,6 +60,11 @@ int main() {
     CHECK(near.size() == 4 && far.size() == 4 && exact.size() == 3);
     if (!near.empty() && !far.empty() && !exact.empty())
         CHECK(near[0].quality > 0 && far[0].bytes.size() < near[0].bytes.size() && near[0].bytes.size() < exact[0].bytes.size());
+    // The formats are looked into at once: the same files in the same order each time.
+    const auto again = files(photo, 3, 1);
+    CHECK(again.size() == near.size());
+    for (std::size_t i = 0; i < std::min(again.size(), near.size()); ++i)
+        CHECK(again[i].format == near[i].format && again[i].quality == near[i].quality && again[i].bytes == near[i].bytes);
     // Alpha: no JPEG.
     const auto through = files(clear, 4, 2);
     CHECK(through.size() == 3 && std::none_of(through.begin(), through.end(), [](const OptimizedFile& f) { return f.format == "jpeg"; }));

@@ -88,6 +88,10 @@ int main() {
         size = file.size();
         last = d;
     }
+    // The rows are written on several threads: the same bytes however those fall out.
+    Bytes again;
+    CHECK(encode_webp_lossy_memory(file, px.data(), 400, 300, 3, 80));
+    for (int i = 0; i < 20; ++i) CHECK(encode_webp_lossy_memory(again, px.data(), 400, 300, 3, 80) && again == file);
     CHECK(!encode_webp_lossy_memory(file, px.data(), 10, 10, 2, 80) && file.empty());
 
     if (g_failed) return 1;

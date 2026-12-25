@@ -18,7 +18,8 @@ struct OptimizeOptions {
     bool webp = true;  // lossy and lossless
     bool jxl = true;   // lossy and lossless
     bool png = true;
-    /// Writes the picture as AVIF at `quality` 1 to 100, for a host with an encoder: broimage has none.
+    /// Writes the picture as AVIF at `quality` 1 to 100, for a host with an
+    /// encoder: broimage has none. Called on the caller's own thread.
     std::function<bool(std::vector<uint8_t>& out, int quality)> avif;
 };
 
@@ -32,7 +33,8 @@ struct OptimizedFile {
 
 /// One file for each format allowed that could hold the picture as wanted, the
 /// smallest first; rows of 1 to 4 channels lie close. Empty when there is none.
-/// Slow: some dozens of files are written and read.
+/// Slow: some dozens of files are written and read, on several threads; the
+/// same picture gives the same files on any number of them.
 std::vector<OptimizedFile> optimize_image(const uint8_t* pixels, int width, int height, int channels, const OptimizeOptions& options = {});
 
 } // namespace broimage

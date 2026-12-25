@@ -8,10 +8,13 @@
 #include "broimage/png_small.h"
 #include "broimage/visible.h"
 #include "broimage/webp.h"
+#include "parallel.h"
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace broimage {
@@ -83,36 +86,50 @@ std::vector<OptimizedFile> optimize_image(const uint8_t* pixels, int width, int 
             }
         out.push_back(std::move(file));
     };
-    const auto lossless = [&](const char* format, bool written, Bytes& bytes) {
-        if (!written) return;
+    // Each way of writing it is looked into on a thread of its own, and offered in this order.
+    struct Job {
+        const char* format;
+        std::function<OptimizedFile()> run;
         OptimizedFile file;
-        file.bytes = std::move(bytes);
-        offer(format, std::move(file));
     };
-    Bytes bytes;
-    if (options.png) lossless("png", encode_png_small(bytes, pixels, width, height, c), bytes);
-    if (options.webp) lossless("webp", encode_webp_memory(bytes, pixels, width, height, c), bytes);
-    if (options.jxl) lossless("jxl", encode_jxl_memory(bytes, pixels, width, height, c), bytes);
+    std::vector<Job> jobs;
+    const auto lossless = [&](const char* format, bool (*write)(Bytes&, const uint8_t*, int, int, int)) {
+        jobs.push_back({format, [=] {
+            OptimizedFile file;
+            if (!write(file.bytes, pixels, width, height, c)) file.bytes.clear();
+            return file;
+        }, {}});
+    };
+    if (options.png) lossless("png", [](Bytes& to, const uint8_t* p, int w, int h, int n) { return encode_png_small(to, p, w, h, n); });
+    if (options.webp) lossless("webp", [](Bytes& to, const uint8_t* p, int w, int h, int n) { return encode_webp_memory(to, p, w, h, n); });
+    if (options.jxl) lossless("jxl", [](Bytes& to, const uint8_t* p, int w, int h, int n) { return encode_jxl_memory(to, p, w, h, n); });
 
+    std::optional<VisibleDifference> original;
     if (options.seen > 0 && (options.jpeg || options.webp || options.jxl || options.avif)) {
-        const VisibleDifference original(pixels, width, height, c);
-        const auto find = [&](auto write) { return search(original, width, height, options.seen, write); };
+        original.emplace(pixels, width, height, c);
+        const auto lossy = [&](const char* format, bool full, std::function<bool(Bytes&, int)> write) {
+            jobs.push_back({format, [&original, &options, width, height, full, write = std::move(write)] {
+                OptimizedFile file = search(*original, width, height, options.seen, write);
+                file.full_colour = full;
+                return file;
+            }, {}});
+        };
         if (options.jpeg && solid)
             for (const bool full : {false, true}) {
                 if (full && c == 1) continue;
-                OptimizedFile file = find([&](Bytes& to, int quality) {
+                lossy("jpeg", full, [=](Bytes& to, int quality) {
                     JpegOptions o;
                     o.quality = quality;
                     o.full_colour = full;
                     return encode_jpeg_small(to, pixels, width, height, c, o);
                 });
-                file.full_colour = full;
-                offer("jpeg", std::move(file));
             }
-        if (options.webp) offer("webp", find([&](Bytes& to, int quality) { return encode_webp_lossy_memory(to, pixels, width, height, c, quality); }));
-        if (options.jxl) offer("jxl", find([&](Bytes& to, int quality) { return encode_jxl_lossy_memory(to, pixels, width, height, c, quality); }));
-        if (options.avif) offer("avif", find(options.avif));
+        if (options.webp) lossy("webp", false, [=](Bytes& to, int quality) { return encode_webp_lossy_memory(to, pixels, width, height, c, quality); });
+        if (options.jxl) lossy("jxl", false, [=](Bytes& to, int quality) { return encode_jxl_lossy_memory(to, pixels, width, height, c, quality); });
     }
+    detail::on_threads(jobs.size(), [&](std::size_t i) { jobs[i].file = jobs[i].run(); });
+    for (Job& job : jobs) offer(job.format, std::move(job.file));
+    if (original && options.avif) offer("avif", search(*original, width, height, options.seen, options.avif));  // the host's: on its own thread
     std::stable_sort(out.begin(), out.end(), [](const OptimizedFile& a, const OptimizedFile& b) { return a.bytes.size() < b.bytes.size(); });
     return out;
 }

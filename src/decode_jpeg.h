@@ -21,5 +21,7 @@ inline int jpeg_scaled_size(int full, int scale) { return int((int64_t(full) * s
 // orientation). Gray expands to RGB; CMYK and YCCK (Adobe's inverted ink)
 // become RGB as R = C*K/255, as stb_image reads them.
 bool jpeg_decode(const uint8_t* data, std::size_t size, int scale, Image& out, std::string* why);
+// The same; with `inks`, only one of four components, which are given as they are.
+bool jpeg_decode_as(const uint8_t* data, std::size_t size, int scale, bool inks, Image& out, std::string* why);
 
 } // namespace broimage::detail

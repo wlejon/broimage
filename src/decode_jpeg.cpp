@@ -5,6 +5,7 @@
 
 #include "decode_jpeg.h"
 
+#include "broimage/decode.h"
 #include "jpeg_format.h"
 #include "jpeg_pixels.h"
 #include "parallel.h"
@@ -119,7 +120,17 @@ public:
             case Picture::Rgb: colourRgb(from[0], from[1], from[2], width_, to); break;
             case Picture::YCbCr: colourYcc(from[0], from[1], from[2], width_, to); break;
             case Picture::Cmyk:
-            case Picture::Ycck: colourInks(from[0], from[1], from[2], from[3], p_.colours == Picture::Ycck, width_, to); break;
+            case Picture::Ycck:
+                if (p_.inks) {
+                    const bool ycc = p_.colours == Picture::Ycck;
+                    (ycc ? colourYcc : colourRgb)(from[0], from[1], from[2], width_, to);
+                    for (std::size_t x = 0; x < static_cast<std::size_t>(width_); ++x) {
+                        if (ycc) for (std::size_t c = 0; c < 3; ++c) to[4 * x + c] = static_cast<uint8_t>(255 - to[4 * x + c]);
+                        to[4 * x + 3] = from[3][x];
+                    }
+                    break;
+                }
+                colourInks(from[0], from[1], from[2], from[3], p_.colours == Picture::Ycck, width_, to); break;
             }
         }
     }
@@ -387,6 +398,10 @@ void inTurns(const uint8_t* data, std::size_t size, const Picture& p, int scale,
 } // namespace jpeg
 
 bool jpeg_decode(const uint8_t* data, std::size_t size, int scale, Image& out, std::string* why) {
+    return jpeg_decode_as(data, size, scale, false, out, why);
+}
+
+bool jpeg_decode_as(const uint8_t* data, std::size_t size, int scale, bool inks, Image& out, std::string* why) {
     out = Image{};
     out.channels = 0;
     const auto no = [&](const std::string& reason) {
@@ -397,6 +412,8 @@ bool jpeg_decode(const uint8_t* data, std::size_t size, int scale, Image& out, s
     jpeg::Picture p;
     std::string reason;
     if (!jpeg::read(data, size, p, reason)) return no("JPEG: " + reason);
+    if (inks && p.components.size() != 4) return no("JPEG: it is not of four inks");
+    p.inks = inks;
     scale = std::clamp(scale, 1, 8);
     const int w = jpeg_scaled_size(p.width, scale), h = jpeg_scaled_size(p.height, scale);
     // One of several scans is all held at once, at its full size.
@@ -411,3 +428,11 @@ bool jpeg_decode(const uint8_t* data, std::size_t size, int scale, Image& out, s
 }
 
 } // namespace broimage::detail
+
+namespace broimage {
+
+bool decode_jpeg_inks(const uint8_t* data, std::size_t size, Image& out, std::string* error) {
+    return detail::jpeg_decode_as(data, size, 8, true, out, error);
+}
+
+} // namespace broimage

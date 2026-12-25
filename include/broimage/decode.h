@@ -30,6 +30,14 @@ bool decode_file(const std::string& path, Image& out, std::string* error = nullp
 bool decode_memory(const uint8_t* data, std::size_t size, Image& out,
                    std::string* error = nullptr);
 
+// A JPEG of four components (CMYK, or YCCK brought back to it) as its four
+// samples: `out.pixels` holds C, M, Y and K for each pixel, as they are stored.
+// What they mean is for the caller to know: Photoshop stores 255 for no ink,
+// and a PDF says beside the image which way they go. (decode_memory takes them
+// for Photoshop's.) False for any other image.
+bool decode_jpeg_inks(const uint8_t* data, std::size_t size, Image& out,
+                      std::string* error = nullptr);
+
 // Read just the dimensions of an encoded image without decoding pixels — cheap
 // header probe (a few hundred bytes) for sizing image elements or laying out
 // before the full decode lands. `channels` reports the encoded channel count

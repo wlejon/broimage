@@ -60,6 +60,7 @@ struct Picture {
     std::vector<Component> components;
     enum { Grey, Rgb, YCbCr, Cmyk, Ycck } colours = Grey;
     std::vector<Scan> scans;
+    bool inks = false;         // four components are wanted as they are, not as RGB
     /// One scan with everything in it.
     bool simple() const { return !progressive && scans[0].count == static_cast<int>(components.size()); }
 };

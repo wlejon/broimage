@@ -2,11 +2,13 @@ name: CI
 
 on:
   pull_request:
+  schedule:
+    - cron: "20 3 * * *"  # 03:20 UTC daily
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 # Every job builds a plain clone. broimage's dependencies (bromath, brotensor,
 # and bronze with brass for the api) come from the heads of their main branches
